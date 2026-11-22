@@ -110,3 +110,6 @@ threshold activates. CI mirrors these.
 - Memory is informative. The plan ledger and executed tests remain the source
   of truth; if memory conflicts with the tree, fix the memory.
 - Do not put undated volatile counts in an auto-loaded file.
+- `graphify-out/` is a local structural cache, not a deliverable. Rebuild it
+  after code changes when using it; never commit it or make a gate depend on
+  it. Graphify output is a map: verify cited source and tests.

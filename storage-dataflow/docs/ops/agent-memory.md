@@ -60,6 +60,32 @@ If a claim here conflicts with the tree, fix this file.
 - The plan ledger is authoritative for completion status. Its header is pinned
   to an older hosted run, so recent local commits may be newer.
 
+## Graphify structural help (optional)
+
+- A local, code-only graph lives at the repository root in `graphify-out/`
+  (gitignored). Extraction uses tree-sitter and no model tokens; no gate
+  depends on it.
+- Use it for callers/callees, reverse impact, tests that exercise a symbol,
+  module wiring inside one language, and architectural hubs. Do not use it for
+  exact text, ABI/layout, macros, function-pointer dispatch, or cross-language
+  seams.
+- Bounded commands (resolve ambiguity with `path::symbol`):
+  - `graphify explain "path::symbol"`
+  - `graphify affected "path::symbol" --relation calls --depth 1`
+  - `graphify query "question" --seed "path::symbol" --context call --depth 1
+    --budget 800`
+  - `graphify path "A" "B" --undirected`
+  - `graphify god-nodes --top 10`
+- Prefer `explain`/`affected` for the smallest answer. `query --budget` bounds
+  traversal, but a complete answer can still print more once every node fits.
+- Rebuild with `storage-dataflow/scripts/graphify_refresh.sh`; incremental
+  update with `graphify update .`. The graph report stamps the source commit.
+- Known limits (measured 2026-11-22): no Python CFFI→C edges and no Rust
+  `extern "C"` declaration→C definition edges; macros and function-pointer
+  tables are under-approximated. Treat `INFERRED`/`AMBIGUOUS` edges as leads.
+- The graph is a cache, not evidence. Verify cited ranges with `rg` or source,
+  never commit `graphify-out/`, and never cite graph output as a test result.
+
 ## Commands and expected behavior
 
 - From this directory unless noted:
@@ -75,7 +101,8 @@ If a claim here conflicts with the tree, fix this file.
   - `scripts/format_c.sh --check` / `--write` — canonical C format.
 - Tool versions observed locally (2026-11-22): Python 3.14.4, cargo/rustc
   1.100.0, clang-format 23.1.5, clang-tidy 23.1.4, Helm 4.3.2, kubeconform
-  0.8.0, pytest 9.0.2, cffi 2.0.0.
+  0.8.0, pytest 9.0.2, cffi 2.0.0. Optional Graphify 0.9.115 is installed as a
+  user-local uv tool on Python 3.13.
 - Local tool paths: `~/.cargo/bin`, `/tmp/helm/linux-amd64`, `/tmp/kubeconform`.
   These are session-specific; do not assume they exist elsewhere.
 - `make ci` is serial by design. Capture output (for example

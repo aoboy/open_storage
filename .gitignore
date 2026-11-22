@@ -41,3 +41,6 @@ __pycache__/
 
 # Local research analysis: retain on disk but never commit.
 research/LT3_Storage_ML_Fabrics_Modal_Fit_Analysis.pdf
+
+# Graphify local graph (rebuild: storage-dataflow/scripts/graphify_refresh.sh)
+graphify-out/

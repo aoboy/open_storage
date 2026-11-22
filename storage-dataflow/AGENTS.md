@@ -23,6 +23,18 @@ map, reading budget, and traps.
 - Python 3.10+ is required; the local interpreter is 3.14.4. `make test` skips
   Python when pytest is absent, and the CFFI build skips when cffi is absent.
 
+## Structural queries (optional Graphify)
+
+- `graphify-out/` at the repository root is a local, gitignored, code-only
+  graph (tree-sitter; no model tokens). For caller/impact/module/test-wiring
+  questions, load the `graphify` skill and run a bounded query before broad
+  greps.
+- Rebuild with `scripts/graphify_refresh.sh`; update incrementally with
+  `graphify update .`. Graphify is optional and no gate depends on it.
+- The graph has no Python CFFI→C or Rust `extern "C"`→C edges, and it does not
+  model macros or function-pointer dispatch. Use `rg`, headers, `nm`, and the
+  seam/layout gates for ABI and cross-language questions.
+
 ## C coding style and validation
 
 - For any C/C-header edit or review, load the `c-coding-style` skill and follow

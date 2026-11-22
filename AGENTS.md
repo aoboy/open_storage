@@ -28,6 +28,9 @@ evidence that was not actually executed.
   read on demand).
 - C/C++ work: follow `storage-dataflow/AGENTS.md` and load the `c-coding-style`
   skill.
+- Structural questions: load the `graphify` skill for bounded caller/impact
+  queries against the local code graph (`graphify-out/`, gitignored). Verify
+  citations; the graph is not ABI evidence.
 
 ## Repo hygiene
 

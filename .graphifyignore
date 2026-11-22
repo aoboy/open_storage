@@ -1,0 +1,36 @@
+# Graphify scan exclusions (gitignore-style). Keep the graph on first-party
+# source only: build trees, vendored code, generated files, and local artifacts
+# add noise and tokens without adding structural answers.
+
+# Build trees and rendered output
+build/
+build-*/
+cmake-build-*/
+out/
+graphify-out/
+
+# Caches and environments
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.venv/
+*.pyc
+
+# Vendored and generated code
+storage-dataflow/third_party/
+storage-dataflow/tests/c/golden_json.h
+storage-dataflow/src/rust/*/*_generated.h
+storage-dataflow/bindings/cffi/_sdf_cffi*
+storage-dataflow/bindings/cffi/_sdf_cffi/**
+
+# Configuration/YAML is better searched directly; exclude it from the code map.
+.github/
+storage-dataflow/configs/
+storage-dataflow/docs/ops/alerts/
+storage-dataflow/packaging/helm/
+storage-dataflow/tests/system/docker-compose.yml
+
+# Local research material (not part of the code graph)
+research/
