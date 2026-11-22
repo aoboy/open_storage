@@ -1,7 +1,7 @@
 # Agent memory — current state
 
-As of 2026-11-22 · last code/evidence commit `497600a`
-Last full local gate: 2026-11-20 on that tree (verify before reuse).
+As of 2026-11-22 · current code/evidence change: artifact-history redirect fix
+Last full local gate: 2026-11-22 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
 ## Focus
@@ -14,6 +14,9 @@ sidecar production parity, the installed consumer matrix, and panic containment.
 
 ## Recently landed
 
+- Artifact-history download fix: strip `Authorization` on cross-host redirects;
+  a loopback regression test proves the API receives the token and signed
+  storage does not. Full local gate green on 2026-11-22; no hosted rerun yet.
 - Graphify 0.9.115 installed user-local (`uv`, Python 3.13); code-only graph
   covers all first-party C/H/Python/Rust/shell sources (vendored, generated,
   golden, and YAML/docs excluded). Added the `graphify` skill and
@@ -34,7 +37,8 @@ sidecar production parity, the installed consumer matrix, and panic containment.
 - Graphify: optional local tool; no controlled A/B on representative tasks,
   and cross-language CFFI/Rust-FFI edges are absent. Do not make it mandatory
   or cite it as evidence.
-- W6.11: retained nightly history needs elapsed runs.
+- W6.11: hosted artifact-download rerun and retained nightly history still
+  need elapsed runs; the local redirect fix is not hosted evidence.
 - W6.12: stable named reference runner and seven retained paired samples.
 - W6.13: revisit only after W6.11/W6.12 evidence; the C default is retained.
 - W6.15: TLS/CA/cert-failure and stable transport baselines need TLS support
@@ -49,7 +53,7 @@ sidecar production parity, the installed consumer matrix, and panic containment.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | `497600a` tree, 2026-11-20 | green; 28/28 CTest, 28/28 C/Rust, 121/121 Python, 22/22 Rust ARC, 1,410 parity |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-11-22 | green; 28/28 CTest, 28/28 C/Rust, 122/122 Python, 22/22 Rust ARC, 1,410 parity; Helm 12/12 |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |

@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -75,6 +76,23 @@ def api_json(url: str, token: str) -> dict:
         return json.load(resp)
 
 
+class StripCrossHostAuth(urllib.request.HTTPRedirectHandler):
+    """Keep the GitHub token off redirected artifact-storage requests.
+
+    The artifact API redirects to a signed storage URL. urllib otherwise copies
+    Authorization to that host, whose authentication then rejects the download.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            old_host = urllib.parse.urlsplit(req.full_url).netloc
+            new_host = urllib.parse.urlsplit(newurl).netloc
+            if old_host != new_host:
+                redirected.remove_header("Authorization")
+        return redirected
+
+
 def download(url: str, token: str) -> bytes:
     req = urllib.request.Request(
         url,
@@ -84,7 +102,8 @@ def download(url: str, token: str) -> bytes:
             "User-Agent": "sdf-bench-history",
         },
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    opener = urllib.request.build_opener(StripCrossHostAuth())
+    with opener.open(req, timeout=120) as resp:
         return resp.read()
 
 
@@ -167,7 +186,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--out", type=Path, default=Path("bench-history"))
     ap.add_argument("--name", default="wm-control-bench")
-    ap.add_argument("--file", default=DEFAULT_FILE, help="file to extract from each artifact")
+    ap.add_argument(
+        "--file", default=DEFAULT_FILE, help="file to extract from each artifact"
+    )
     ap.add_argument("--exclude-run", default=None)
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv[1:])
@@ -195,9 +216,13 @@ def main(argv: list[str]) -> int:
     for art in selected:
         run_id = art.get("workflow_run", {}).get("id", "run")
         try:
-            payload = extract_bench(download(art["archive_download_url"], token), args.file)
+            payload = extract_bench(
+                download(art["archive_download_url"], token), args.file
+            )
         except (urllib.error.URLError, ValueError, zipfile.BadZipFile) as exc:
-            print(f"fetch_bench_history: artifact {art.get('id')}: {exc}", file=sys.stderr)
+            print(
+                f"fetch_bench_history: artifact {art.get('id')}: {exc}", file=sys.stderr
+            )
             return 1
         suffix = Path(args.file).suffix
         path = args.out / f"{run_id}-{art['id']}{suffix}"
