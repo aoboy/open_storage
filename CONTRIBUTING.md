@@ -95,3 +95,18 @@ threshold activates. CI mirrors these.
   gate runs in `tests/c/test_parity.c` (CI).
 - Where the sdf ABI diverges mechanically from the source API, a bridge
   test asserts behavioral identity (same inputs ⇒ same sequences).
+
+## 9. Agent memory
+
+- `storage-dataflow/docs/ops/agent-memory.md` is the stable orientation cache:
+  architecture map, commands, invariants, and traps. It links to canonical
+  docs instead of copying them.
+- `storage-dataflow/docs/ops/agent-memory-state.md` is the dated snapshot:
+  HEAD, verified evidence, open/blocked work, and the next step. It is
+  auto-loaded through `opencode.jsonc`.
+- After each verified landing, refresh the state file in the doc-sync commit:
+  date, HEAD, evidence, next. Change the stable file only when architecture,
+  invariants, or tooling change.
+- Memory is informative. The plan ledger and executed tests remain the source
+  of truth; if memory conflicts with the tree, fix the memory.
+- Do not put undated volatile counts in an auto-loaded file.
