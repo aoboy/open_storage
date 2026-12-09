@@ -249,7 +249,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ["OFF", "ON"]
+        # W6.16/W6.18: fountain OFF, Rust LT, Rust LT + sidecar, all-Rust.
+        include:
+          - variant: "OFF"
+          - variant: "ON"
+            arc: "ON"
+          - variant: "ON"
+            arc: "ON"
+            arc_pacer: "ON"
+    env:
+      SDF_USE_RUST_ARC: ${{ matrix.arc || 'OFF' }}
+      SDF_USE_RUST_ARC_PACER: ${{ matrix.arc_pacer || 'OFF' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -268,7 +278,7 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
 
-      - name: Build the ${{ matrix.variant }} wheel artifact
+      - name: Build the wheel artifact (${{ matrix.variant }} fountain, arc=${{ matrix.arc || 'OFF' }}, pacer=${{ matrix.arc_pacer || 'OFF' }})
         run: ./scripts/build_wheel.sh --out build/wheel --variant "${{ matrix.variant }}"
 
       - name: Isolated wheel + bundled-CFFI golden consumer
@@ -277,7 +287,7 @@ jobs:
       - name: Upload the platform wheel
         uses: actions/upload-artifact@v6
         with:
-          name: sdf-wheel-${{ matrix.variant }}
+          name: sdf-wheel-${{ matrix.variant }}-arc-${{ matrix.arc || 'OFF' }}-pacer-${{ matrix.arc_pacer || 'OFF' }}
           path: storage-dataflow/build/wheel/*.whl
           if-no-files-found: error
           retention-days: 14

@@ -18,6 +18,8 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Hosted wheel matrix now covers fountain OFF, Rust LT, Rust LT + sidecar, and
+  all-Rust (`SDF_USE_RUST_ARC[_PACER]`); hosted evidence awaits the next run.
 - Hosted rust-seam now installs pytest and allows 45 minutes; the variant
   Python leg skips cleanly when pytest is absent, like the rest of the gate.
 - Variant sanitizers: `test_rust_arc_sanitize.sh` runs C ASan+UBSan on the
