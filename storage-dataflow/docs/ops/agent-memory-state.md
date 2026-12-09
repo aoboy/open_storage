@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Both-variant Python suite: `test_rust_arc_python.sh` builds each variant's
+  CFFI extension (`build_ffi --build-dir`), regenerates that tree's metric
+  fixtures via ctest, and runs all 127 Python tests; both variants pass.
 - Installed consumer matrix: `test_install.sh`, `test_wheel.sh`, and
   `test_deb.sh` accept `SDF_USE_RUST_ARC[_PACER]`; the new
   `test_rust_arc_consumers.sh` runs all three for sidecar-only and the full

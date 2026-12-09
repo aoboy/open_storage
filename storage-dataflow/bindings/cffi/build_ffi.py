@@ -96,10 +96,12 @@ def cdef_from_header(path: Path) -> str:
     return "\n".join(lines)
 
 
-def _surface(prefix: Path | None) -> tuple[Path, list[Path], Path]:
+def _surface(
+    prefix: Path | None, build_dir: Path = ROOT / "build"
+) -> tuple[Path, list[Path], Path]:
     """Return (include_dir, library_dirs, output_dir) for a surface."""
     if prefix is None:
-        lib_dirs = [ROOT / "build", ROOT / "third_party" / "nanorq"]
+        lib_dirs = [build_dir, ROOT / "third_party" / "nanorq"]
         return ROOT / "include", lib_dirs, ROOT / "build" / "cffi"
     lib_dirs = [d for d in (prefix / "lib", prefix / "lib64") if d.is_dir()]
     if not lib_dirs:
@@ -121,9 +123,15 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="output directory (default: build/cffi or build/cffi-installed)",
     )
+    parser.add_argument(
+        "--build-dir",
+        type=Path,
+        default=ROOT / "build",
+        help="in-tree build directory holding lib*.a (default: build)",
+    )
     args = parser.parse_args(argv)
 
-    include_dir, library_dirs, out_dir = _surface(args.prefix)
+    include_dir, library_dirs, out_dir = _surface(args.prefix, args.build_dir)
     if args.out is not None:
         out_dir = args.out
     if not include_dir.is_dir():
@@ -144,7 +152,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     ffi.compile(tmpdir=str(out_dir), verbose=False)
-    surface = "installed prefix" if args.prefix is not None else "build tree"
+    surface = (
+        "installed prefix"
+        if args.prefix is not None
+        else f"build tree ({args.build_dir})"
+    )
     print(f"built _sdf_cffi in {out_dir} ({surface})")
     return 0
 
