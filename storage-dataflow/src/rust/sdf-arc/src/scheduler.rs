@@ -72,6 +72,14 @@ impl Scheduler {
         self.estimator.d()
     }
 
+    pub fn g_ns(&self) -> u64 {
+        self.estimator.g_ns()
+    }
+
+    pub fn set_rtt(&mut self, rtt_sm_ns: u64) {
+        self.estimator.set_rtt(rtt_sm_ns);
+    }
+
     pub fn e(&self) -> f64 {
         if self.mode >= ArcMode::Q {
             self.estimator.e()
@@ -132,7 +140,7 @@ impl Scheduler {
         schedule.seq = self.next_seq;
         self.queue.push(Release {
             t_n: schedule.t_n,
-            t_deadline: schedule.t_n.saturating_add(self.params.g_ns),
+            t_deadline: schedule.t_n.saturating_add(self.estimator.g_ns()),
             block_n: schedule.block_n,
             s_n,
             a_n,
@@ -156,7 +164,7 @@ impl Scheduler {
         schedule.seq = self.next_seq;
         self.queue.push(Release {
             t_n: schedule.t_n,
-            t_deadline: schedule.t_n.saturating_add(self.params.g_ns),
+            t_deadline: schedule.t_n.saturating_add(self.estimator.g_ns()),
             block_n: schedule.block_n,
             s_n,
             a_n,

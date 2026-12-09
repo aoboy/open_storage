@@ -151,8 +151,16 @@ fn params(cfg: &arc_cfg_t) -> ArcParams {
             cfg.T_idle_ns
         },
         mode: arc_mode(cfg.mode as c_int).unwrap_or(ArcMode::QG),
-        min_smooth_bytes: cfg.min_smooth_bytes as usize,
+        min_smooth_bytes: if cfg.min_smooth_bytes == 0 {
+            64
+        } else {
+            cfg.min_smooth_bytes as usize
+        },
         budget_ns: cfg.budget_ns,
+        auto_params: cfg.auto_params != 0,
+        c_u: if cfg.c_U == 0.0 { 1.0 } else { cfg.c_U },
+        c_delta: if cfg.c_delta == 0.0 { 1.0 } else { cfg.c_delta },
+        rtt_sm_ns: cfg.rtt_sm_ns,
     }
 }
 
@@ -919,9 +927,8 @@ pub unsafe extern "C" fn arc_set_rtt(p: *mut c_void, rtt_sm_ns: u64) {
         if p.is_null() {
             return;
         }
-        // Auto parameters are not ported in this slice; the value is accepted
-        // for ABI compatibility and currently has no effect.
-        let _ = rtt_sm_ns;
+        let object = unsafe { &mut *(p as *mut PacerObject) };
+        object.pacer.set_rtt(rtt_sm_ns);
     })
 }
 

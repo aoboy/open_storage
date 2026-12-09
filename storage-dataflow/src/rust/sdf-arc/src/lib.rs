@@ -20,12 +20,13 @@ pub(crate) const ARC_SANE_NS: u64 = 10_000_000_000;
 
 /// Nearest-rank percentile over the first `n` samples (the C
 /// `arc_res_pctl` rule, including its `+ 0.5` index rounding).
-pub(crate) fn percentile(samples: &[u64; 256], n: usize, p: f64) -> f64 {
+pub(crate) fn percentile(samples: &[u64], n: usize, p: f64) -> f64 {
     if n == 0 {
         return 0.0;
     }
-    let mut copy = *samples;
     let take = n.min(samples.len());
+    let mut copy = [0u64; 256];
+    copy[..take].copy_from_slice(&samples[..take]);
     copy[..take].sort_unstable();
     let index = (((take - 1) as f64) * p + 0.5) as usize;
     copy[index.min(take - 1)] as f64
@@ -54,6 +55,11 @@ pub struct ArcParams {
     pub mode: ArcMode,
     pub min_smooth_bytes: usize,
     pub budget_ns: u64,
+    /// Paper 9.2 auto parameters: U from RTT, delta/G from windows.
+    pub auto_params: bool,
+    pub c_u: f64,
+    pub c_delta: f64,
+    pub rtt_sm_ns: u64,
 }
 
 impl Default for ArcParams {
@@ -72,6 +78,10 @@ impl Default for ArcParams {
             mode: ArcMode::QG,
             min_smooth_bytes: 0,
             budget_ns: 0,
+            auto_params: false,
+            c_u: 1.0,
+            c_delta: 1.0,
+            rtt_sm_ns: 0,
         }
     }
 }
@@ -113,6 +123,15 @@ pub struct OffsetEstimator {
     block_n: u64,
     idle_reanchors: u64,
     s_n_rejects: u64,
+    delta_win: [u64; 64],
+    delta_pos: usize,
+    delta_n: usize,
+    reorder_win: [u64; 64],
+    reorder_pos: usize,
+    reorder_n: usize,
+    prev_a: u64,
+    have_prev_a: bool,
+    blocks_since_param: u64,
 }
 
 impl OffsetEstimator {
@@ -127,6 +146,15 @@ impl OffsetEstimator {
             block_n: 0,
             idle_reanchors: 0,
             s_n_rejects: 0,
+            delta_win: [0; 64],
+            delta_pos: 0,
+            delta_n: 0,
+            reorder_win: [0; 64],
+            reorder_pos: 0,
+            reorder_n: 0,
+            prev_a: 0,
+            have_prev_a: false,
+            blocks_since_param: 0,
         })
     }
 
@@ -144,6 +172,46 @@ impl OffsetEstimator {
 
     pub fn s_n_rejects(&self) -> u64 {
         self.s_n_rejects
+    }
+
+    pub fn u_ns(&self) -> u64 {
+        self.params.u_ns
+    }
+
+    pub fn delta_ns(&self) -> u64 {
+        self.params.delta_ns
+    }
+
+    pub fn g_ns(&self) -> u64 {
+        self.params.g_ns
+    }
+
+    pub fn set_rtt(&mut self, rtt_sm_ns: u64) {
+        self.params.rtt_sm_ns = rtt_sm_ns;
+    }
+
+    fn auto_params(&mut self) {
+        if !self.params.auto_params {
+            return;
+        }
+        if self.params.rtt_sm_ns > 0 {
+            let u = self.params.c_u * self.params.rtt_sm_ns as f64;
+            self.params.u_ns = u.clamp(50e6, 200e6) as u64;
+        }
+        if self.delta_n >= 32 {
+            let q95 = percentile(&self.delta_win, self.delta_n, 0.95);
+            let q50 = percentile(&self.delta_win, self.delta_n, 0.50);
+            let d = self.params.c_delta * (q95 - q50);
+            if d > 1e3 {
+                self.params.delta_ns = d.clamp(30e6, 100e6) as u64;
+            }
+        }
+        if self.reorder_n >= 16 {
+            let g = percentile(&self.reorder_win, self.reorder_n, 0.95);
+            if g > 1e6 {
+                self.params.g_ns = g.clamp(20e6, 200e6) as u64;
+            }
+        }
     }
 
     pub fn on_arrival(&mut self, s_n: u64, a_n: u64, len: usize) -> Schedule {
@@ -206,6 +274,28 @@ impl OffsetEstimator {
             self.tau_last_ns = a_n;
         }
 
+        // Inter-arrival windows feed the paper 9.2 auto parameters.
+        if self.have_prev_a {
+            let delta = a_n as i64 - self.prev_a as i64;
+            if delta >= 0 {
+                self.delta_win[self.delta_pos] = delta as u64;
+                self.delta_pos = (self.delta_pos + 1) % 64;
+                self.delta_n = (self.delta_n + 1).min(64);
+            } else {
+                self.reorder_win[self.reorder_pos] = (-delta) as u64;
+                self.reorder_pos = (self.reorder_pos + 1) % 64;
+                self.reorder_n = (self.reorder_n + 1).min(64);
+            }
+        }
+        self.prev_a = a_n;
+        self.have_prev_a = true;
+        let trigger = self.blocks_since_param >= 128;
+        self.blocks_since_param += 1;
+        if trigger {
+            self.blocks_since_param = 0;
+            self.auto_params();
+        }
+
         let x = a_n as f64 - (s_n as f64 + self.d);
         let u = p.u_ns as f64;
         if x > 0.0 {
@@ -261,6 +351,10 @@ mod tests {
             mode: ArcMode::QG,
             min_smooth_bytes: 0,
             budget_ns: 0,
+            auto_params: false,
+            c_u: 1.0,
+            c_delta: 1.0,
+            rtt_sm_ns: 0,
         }
     }
 
@@ -328,6 +422,53 @@ mod tests {
         };
         let mut sim = OffsetEstimator::new(params).unwrap();
         assert_eq!(sim.on_arrival(0, 50_000_000, 64).t_n, 50_000_000);
+    }
+
+    #[test]
+    fn auto_rtt_sets_u_at_the_parameter_window() {
+        let mut params = solid();
+        params.auto_params = true;
+        params.rtt_sm_ns = 100_000_000;
+        let mut sim = OffsetEstimator::new(params).unwrap();
+        for index in 0..129u64 {
+            let a_n = 1_000_000_000 + index * 10_000_000;
+            sim.on_arrival(a_n, a_n + 10_000_000, 64);
+        }
+        assert_eq!(sim.u_ns(), 100_000_000);
+    }
+
+    #[test]
+    fn auto_delta_and_guard_follow_the_windows() {
+        let mut params = solid();
+        params.auto_params = true;
+        let mut sim = OffsetEstimator::new(params).unwrap();
+        let mut a_n = 1_000_000_000u64;
+        for index in 0..129u64 {
+            let gap = if index >= 124 {
+                100_000_000
+            } else {
+                10_000_000
+            };
+            sim.on_arrival(a_n, a_n + 10_000_000, 64);
+            a_n += gap;
+        }
+        // The last window holds 61x10ms and 3x100ms: q95-q50 = 90ms.
+        assert_eq!(sim.delta_ns(), 90_000_000);
+
+        let mut params = solid();
+        params.auto_params = true;
+        let mut sim = OffsetEstimator::new(params).unwrap();
+        let mut a_n = 1_000_000_000i64;
+        for index in 0..129u64 {
+            sim.on_arrival(a_n as u64, a_n as u64, 64);
+            a_n += if index % 2 == 0 {
+                10_000_000
+            } else {
+                -5_000_000
+            };
+        }
+        // Reorder q95 = 5ms clamps the guard up to its 20ms floor.
+        assert_eq!(sim.g_ns(), 20_000_000);
     }
 
     #[test]

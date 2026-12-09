@@ -2159,8 +2159,9 @@ dedicated ABI probe pass in that build. The seven pacer exports have since
 landed behind `SDF_USE_RUST_ARC_PACER` (caller-memory placement, bypass return
 codes, base-mode E, budget alerts); that build passes 27/27 CTest and the four system e2e harnesses (drive via
 `SDF_BUILD_DIR`) with the white-box C `arc_core` test excluded by design.
-Auto-parameter adaptation
-(`auto_params=1`) is not ported and no test exercises it. Remaining: the
+Auto-parameter adaptation (`auto_params=1`) is ported (RTT-driven U,
+inter-arrival delta window, reorder guard) and covered by crate tests; the C
+suite pins it off. Remaining: the
 both-variant Python/e2e/installed-consumer legs and the comparison window.
 Sidecar production parity and the installed consumer matrix are still pending.
 

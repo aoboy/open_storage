@@ -175,6 +175,10 @@ impl Pacer {
         self.scheduler.set_mode(mode);
     }
 
+    pub fn set_rtt(&mut self, rtt_sm_ns: u64) {
+        self.scheduler.set_rtt(rtt_sm_ns);
+    }
+
     pub fn free_slots(&self) -> usize {
         self.free.len()
     }

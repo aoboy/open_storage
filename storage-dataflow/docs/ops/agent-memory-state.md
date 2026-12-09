@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Auto-parameter port: Rust `auto_params=1` mirrors the C U/delta/G windows
+  and 129-block refresh; `arc_set_rtt` is live. Two crate tests pin the
+  triggers; the C suite still runs with auto off.
 - Both-variant e2e: the four system harnesses accept `SDF_BUILD_DIR`; the
   full Rust pacer+sidecar tree passes cache_fill, repair, apply, and shm_chain.
 - Rust ARC sidecar FFI + opt-in swap: `sdf-arc-ffi` exports the 13 sidecar
@@ -73,7 +76,7 @@ both-variant consumer matrix and the comparison window.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 37/37 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 39/39 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-09 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 10 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-09 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 2 internal symbols |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
