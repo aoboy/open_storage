@@ -2173,7 +2173,9 @@ leg now runs the
 full 127-test suite with each variant's CFFI extension (build_ffi
 `--build-dir`); the e2e legs and the installed consumer matrix (pkg-config,
 find_package, installed CFFI, wheel, Debian) also run for both the
-sidecar-only and the full swap. The C default stays unchanged.
+sidecar-only and the full swap. The C default stays unchanged; the window and its known gaps are recorded in
+[`w6.18-arc-comparison-window.md`](w6.18-arc-comparison-window.md), and
+[ADR-0011](../adr/0011-retain-c-default-for-arc.md) retains C as the default.
 
 **Objective:** port the corrected ARC pacer to Rust while preserving ordering,
 deadline, callback, shadow, deployment, and rollback semantics behind the

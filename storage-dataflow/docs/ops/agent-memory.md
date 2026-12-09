@@ -157,6 +157,8 @@ If a claim here conflicts with the tree, fix this file.
   has no destroy entry, so its slab is intentionally leaked until exit.
 - `bench_arc`'s `sink` mixes `release_ts` (wall clock); the paired bench
   compares release counts, not checksums.
+- ADR-0011 retains C as the ARC default; the W6.18 comparison review records
+  the evidence and gaps. Do not describe the Rust arm as production.
 - `arc_debug_params` is a test-only seam present in both pacers; the C/Rust
   auto-parameter differential diffs its output. It is on the internal
   allowlist, not the public ABI.

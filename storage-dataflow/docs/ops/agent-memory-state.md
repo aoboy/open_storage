@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Decision package: `docs/design/w6.18-arc-comparison-window.md` +
+  `docs/adr/0011-retain-c-default-for-arc.md` retain C, keep both ARC options
+  opt-in, and record the missing hosted/named-runner/RPM/TLS evidence.
 - Hosted wheel matrix now covers fountain OFF, Rust LT, Rust LT + sidecar, and
   all-Rust (`SDF_USE_RUST_ARC[_PACER]`); hosted evidence awaits the next run.
 - Hosted rust-seam now installs pytest and allows 45 minutes; the variant
