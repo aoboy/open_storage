@@ -75,7 +75,9 @@ if [[ -z "$PREFIX" ]]; then
     echo "build_wheel: staging variant=$VARIANT into a temporary prefix" >&2
     cmake -S "$ROOT" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-        -DSDF_USE_RUST_FOUNTAIN="$VARIANT" >&2
+        -DSDF_USE_RUST_FOUNTAIN="$VARIANT" \
+        -DSDF_USE_RUST_ARC="${SDF_USE_RUST_ARC:-OFF}" \
+        -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" >&2
     cmake --build "$WORK/build" --parallel >&2
     cmake --install "$WORK/build" >&2
 fi

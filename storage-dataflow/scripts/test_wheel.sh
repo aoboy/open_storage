@@ -319,4 +319,4 @@ if [[ "$OVERRIDE_SO" != "$ROOT/build/cffi/"* ]]; then
     exit 1
 fi
 
-echo "test_wheel: OK (variant=$VARIANT; $BASENAME; isolated venv ARC + LT/nanorq + goldens + service + HTTP health)"
+echo "test_wheel: OK (variant=$VARIANT; arc=${SDF_USE_RUST_ARC:-OFF} arc_pacer=${SDF_USE_RUST_ARC_PACER:-OFF}; $BASENAME; isolated venv ARC + LT/nanorq + goldens + service + HTTP health)"

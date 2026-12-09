@@ -16,7 +16,9 @@ trap 'rm -rf "$DEST"' EXIT
 # (the pkg-config-correct way to test an install surface).
 cmake -S . -B "$DEST/build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$DEST/usr" \
-    -DSDF_USE_RUST_FOUNTAIN="${SDF_USE_RUST_FOUNTAIN:-OFF}" >/dev/null
+    -DSDF_USE_RUST_FOUNTAIN="${SDF_USE_RUST_FOUNTAIN:-OFF}" \
+    -DSDF_USE_RUST_ARC="${SDF_USE_RUST_ARC:-OFF}" \
+    -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" >/dev/null
 cmake --build "$DEST/build" --parallel >/dev/null
 cmake --install "$DEST/build" >/dev/null
 
@@ -93,4 +95,4 @@ else
     echo "test_install: cffi unavailable; installed CFFI leg skipped" >&2
 fi
 
-echo "test_install: OK (rust-fountain=${SDF_USE_RUST_FOUNTAIN:-OFF}; pkg-config + find_package + installed-CFFI, both codecs)"
+echo "test_install: OK (rust-fountain=${SDF_USE_RUST_FOUNTAIN:-OFF} arc=${SDF_USE_RUST_ARC:-OFF} arc_pacer=${SDF_USE_RUST_ARC_PACER:-OFF}; pkg-config + find_package + installed-CFFI, both codecs)"

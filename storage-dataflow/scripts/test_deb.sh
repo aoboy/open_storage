@@ -47,4 +47,4 @@ FOUNTAIN_FLAGS="$(pkg-config --cflags --libs sdf_fountain)"
 cc tests/c/unit/test_fe_codec.c $FOUNTAIN_FLAGS -o "$WORK/deb_fountain"
 "$WORK/deb_fountain"
 
-echo "test_deb: OK (rust-fountain=${SDF_USE_RUST_FOUNTAIN:-OFF}; $(basename "$DEB") built, dpkg-installed, consumers compiled)"
+echo "test_deb: OK (rust-fountain=${SDF_USE_RUST_FOUNTAIN:-OFF} arc=${SDF_USE_RUST_ARC:-OFF} arc_pacer=${SDF_USE_RUST_ARC_PACER:-OFF}; $(basename "$DEB") built, dpkg-installed, consumers compiled)"

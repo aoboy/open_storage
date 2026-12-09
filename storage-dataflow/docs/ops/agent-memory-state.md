@@ -18,6 +18,11 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Installed consumer matrix: `test_install.sh`, `test_wheel.sh`, and
+  `test_deb.sh` accept `SDF_USE_RUST_ARC[_PACER]`; the new
+  `test_rust_arc_consumers.sh` runs all three for sidecar-only and the full
+  swap (pkg-config, find_package, installed CFFI + goldens, wheel venv,
+  Debian payload). Both pass.
 - Auto-parameter differential: `scripts/test_rust_arc_auto_diff.sh` builds the
   same probe against the C and Rust pacers and diffs `(U, delta, G)` from the
   `arc_debug_params` test seam over a fixed clock. It observes the 129-block
@@ -81,6 +86,7 @@ both-variant consumer matrix and the comparison window.
 | `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 39/39 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-09 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 11 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-09 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 3 internal symbols |
+| Consumer matrix | this change, 2026-12-09 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |

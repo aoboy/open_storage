@@ -2163,9 +2163,10 @@ Auto-parameter adaptation (`auto_params=1`) is ported (RTT-driven U,
 inter-arrival delta window, reorder guard); a C/Rust differential over the
 internal `arc_debug_params` seam runs the same fixed-clock stream against both
 pacers and diffs the parameter trace. The C suite still pins it off.
-Remaining: the
-both-variant Python/e2e/installed-consumer legs and the comparison window.
-Sidecar production parity and the installed consumer matrix are still pending.
+Remaining: the both-variant Python leg and the comparison window. The e2e
+legs and the installed consumer matrix (pkg-config, find_package, installed
+CFFI, wheel, Debian) now run for both the sidecar-only and the full swap; the
+C default stays unchanged.
 
 **Objective:** port the corrected ARC pacer to Rust while preserving ordering,
 deadline, callback, shadow, deployment, and rollback semantics behind the
