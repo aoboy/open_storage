@@ -48,8 +48,9 @@ both-variant consumer matrix and the comparison window.
   Debian payload). Both pass.
 - Auto-parameter differential: `scripts/test_rust_arc_auto_diff.sh` builds the
   same probe against the C and Rust pacers and diffs `(U, delta, G)` from the
-  `arc_debug_params` test seam over a fixed clock. It observes the 129-block
-  trigger (U 150 ms, delta 90 ms, G 20 ms) identically in both arms. The C
+  `arc_debug_params` test seam over a fixed clock. Eight seeded scenarios
+  (23 parameter changes) match exactly; the first scenario still shows the
+  129-block trigger (U 150 ms, delta 90 ms, G 20 ms). The C
   suite still runs with auto off.
 - Both-variant e2e: the four system harnesses accept `SDF_BUILD_DIR`; the
   full Rust pacer+sidecar tree passes cache_fill, repair, apply, and shm_chain.
