@@ -782,7 +782,7 @@ artifact paths; the project layout is otherwise unchanged.
 | Whack-a-Mole dispatch | C | C | Table lookup; marginal benefit from Rust |
 | Fountain codec | C default; opt-in Rust LT; Nanorq stays C | Rust LT A/B open (W6.8) | Pure compute, no I/O, golden-vector tested |
 | FLUID gate | C | C | Small state machine; low risk |
-| ARC pacer | C | Rust second | Heap + timing + callback; ownership removes a bug class |
+| ARC pacer | C default; opt-in Rust pacer + sidecar (W6.18) | Rust comparison window open (ADR-0011) | Heap + timing + callback; ownership removes a bug class |
 | Control plane | Python | Python | Orchestration, A/B, metrics, config |
 | FFI bindings | CFFI | CFFI | ABI-stable; Python side sees no change |
 
@@ -863,7 +863,7 @@ implement twice, let the A/B decide.
 
 ### 11.2 Config Examples
 
-See `configs/prod/{wm,fluid,arc}.yaml` in the repository tree.
+See `configs/prod/{wm,fluid,arc}.toml` in the repository tree (ADR-0005).
 
 ### 11.3 CI Gates
 
@@ -892,7 +892,13 @@ files. No caller changes.
    nanorq are unchanged, both variants pass the same 556-comparison parity
    report, and C remains the default during the comparison window.
 2. **ARC** — heap + timing + callback. Ownership removes the heap/ordering bug
-   class.
+   class. **W6.18 as-built:** `SDF_USE_RUST_ARC=ON` swaps the sidecar and
+   `SDF_USE_RUST_ARC_PACER=ON` swaps the full public surface behind the
+   unchanged ABI. Both pass the C suite, e2e, per-variant Python, installed
+   consumers, C sanitizers, an eight-scenario auto-parameter differential,
+   and a panic-containment probe. C remains the default (ADR-0011); the
+   comparison window stays open pending a hosted matrix at a recorded
+   revision and seven named-runner paired samples.
 3. **Whack-a-Mole** — leave in C longest. Table lookup; marginal benefit.
 
 **Seams already in place:** SPSC ring, pool, seqlock, and SHM layouts are
