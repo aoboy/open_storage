@@ -153,6 +153,9 @@ If a claim here conflicts with the tree, fix this file.
   object in caller memory (`PacerObject`), and auto parameters are ported.
   The pacer slab allocation lives until process exit because the ABI has no
   destroy entry; `delta_clamps` stays zero exactly like the C counter.
+- `arc_debug_params` is a test-only seam present in both pacers; the C/Rust
+  auto-parameter differential diffs its output. It is on the internal
+  allowlist, not the public ABI.
   `SDF_USE_RUST_ARC=ON` builds `build-rust-arc/`; the full swap adds
   `SDF_USE_RUST_ARC_PACER=ON` (`build-rust-arc-pacer/`). The POST_BUILD merge
   is re-triggered by `cmake/rust_arc_link_anchor.c` when only Rust changes.

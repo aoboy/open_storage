@@ -44,6 +44,7 @@ INTERNAL_SYMBOLS = {
     "arc_heap_push": "src/c/arc/arc_heap.c, heap push",
     "arc_note_release": "src/c/arc/arc_heap.c, release statistics",
     "arc_res_pctl": "src/c/arc/arc_heap.c, added-delay percentile",
+    "arc_debug_params": "src/c/arc/arc_offset.c, test-only auto-parameter seam",
     "arc_sidecar_set_apply_observer": (
         "src/c/arc/arc_sidecar_main.c, test-only apply observer seam"
     ),

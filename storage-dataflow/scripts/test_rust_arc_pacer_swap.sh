@@ -18,6 +18,9 @@ python3 "$ROOT/scripts/check_arc_symbols.py" --header "$ROOT/include/sdf/arc.h" 
     --archive "$BUILD/libsdf_arc.a"
 ctest --test-dir "$BUILD" --output-on-failure
 
+# C/Rust auto-parameter differential (internal test seams, fixed clock).
+"$ROOT/scripts/test_rust_arc_auto_diff.sh"
+
 # The same system harnesses the default gate runs, against this variant tree.
 for harness in cache_fill repair apply shm_chain; do
     SDF_BUILD_DIR="$BUILD" "$ROOT/tests/system/e2e_${harness}.sh"

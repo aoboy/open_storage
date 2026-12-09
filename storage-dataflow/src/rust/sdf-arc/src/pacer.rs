@@ -179,6 +179,11 @@ impl Pacer {
         self.scheduler.set_rtt(rtt_sm_ns);
     }
 
+    /// Test seam (W6.18 differential): current auto parameters.
+    pub fn debug_params(&self) -> (u64, u64, u64) {
+        self.scheduler.debug_params()
+    }
+
     pub fn free_slots(&self) -> usize {
         self.free.len()
     }

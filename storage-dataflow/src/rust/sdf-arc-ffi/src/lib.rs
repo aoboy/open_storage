@@ -949,3 +949,33 @@ pub unsafe extern "C" fn arc_set_mode(p: *mut c_void, mode: c_int) -> c_int {
         0
     })
 }
+
+/// # Safety
+/// `p` must be null or an initialized pacer; out pointers may be null.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_debug_params(
+    p: *const c_void,
+    u_ns: *mut u64,
+    delta_ns: *mut u64,
+    g_ns: *mut u64,
+) {
+    guard((), || {
+        if p.is_null() {
+            return;
+        }
+        let object = unsafe { &*(p as *const PacerObject) };
+        let (u, delta, g) = object.pacer.debug_params();
+        unsafe {
+            if !u_ns.is_null() {
+                *u_ns = u;
+            }
+            if !delta_ns.is_null() {
+                *delta_ns = delta;
+            }
+            if !g_ns.is_null() {
+                *g_ns = g;
+            }
+        }
+    })
+}

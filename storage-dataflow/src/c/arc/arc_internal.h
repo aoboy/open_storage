@@ -119,6 +119,9 @@ struct arc_pacer {
 
 arc_sched_t arc_arrival(arc_state_t *a, uint64_t S_n, uint64_t A_n, size_t len, int *scheduled_now);
 
+/* Test-only seam (W6.18 differential): current auto-parameter values. */
+void arc_debug_params(const arc_pacer_t *p, uint64_t *u_ns, uint64_t *delta_ns, uint64_t *g_ns);
+
 /* Deterministic replay seam: the public arc_submit wrapper samples A_n. */
 int arc_submit_at(arc_pacer_t *p, const void *entry, size_t len, uint64_t producer_ts,
                   uint64_t arrival_ts);

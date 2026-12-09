@@ -80,6 +80,14 @@ impl Scheduler {
         self.estimator.set_rtt(rtt_sm_ns);
     }
 
+    pub fn debug_params(&self) -> (u64, u64, u64) {
+        (
+            self.estimator.u_ns(),
+            self.estimator.delta_ns(),
+            self.estimator.g_ns(),
+        )
+    }
+
     pub fn e(&self) -> f64 {
         if self.mode >= ArcMode::Q {
             self.estimator.e()

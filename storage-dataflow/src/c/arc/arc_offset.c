@@ -218,3 +218,18 @@ arc_sched_t arc_arrival(arc_state_t *a, uint64_t S_n, uint64_t A_n, size_t len,
     sched.T_deadline = sched.T_n + a->G;
     return sched;
 }
+
+void arc_debug_params(const arc_pacer_t *p, uint64_t *u_ns, uint64_t *delta_ns, uint64_t *g_ns) {
+    if (p == NULL) {
+        return;
+    }
+    if (u_ns != NULL) {
+        *u_ns = (uint64_t)p->st.U;
+    }
+    if (delta_ns != NULL) {
+        *delta_ns = (uint64_t)p->st.delta;
+    }
+    if (g_ns != NULL) {
+        *g_ns = (uint64_t)p->st.G;
+    }
+}
