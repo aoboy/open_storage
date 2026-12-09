@@ -18,6 +18,10 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Sidecar ingress: submission is now a lock-free SPSC push into an `Arc`
+  ingress shared with the sidecar; apply work never blocks the producer. A
+  producer mutex serialises concurrent submitters. 40 crate tests include a
+  concurrent push/pop test.
 - Decision package: `docs/design/w6.18-arc-comparison-window.md` +
   `docs/adr/0011-retain-c-default-for-arc.md` retain C, keep both ARC options
   opt-in, and record the missing hosted/named-runner/RPM/TLS evidence.

@@ -5,9 +5,10 @@
 //! this slice: their Rust definitions need the auto-parameter/budget counters
 //! and caller-memory placement to match the C golden stats first.
 //!
-//! The singleton serialises control/pump through one mutex. Submission uses
-//! `try_lock` and reports `-EAGAIN` under contention, an allowed caller
-//! backpressure result; the C SPSC ring is lock-free.
+//! The singleton serialises control/pump through one mutex. Submission
+//! pushes into a lock-free SPSC ingress shared with the sidecar, so apply
+//! work never blocks the recovery thread; only concurrent producers
+//! serialise, and a full ring returns `-EAGAIN`.
 //!
 //! Every export contains panics. A panic returns the function's error code or
 //! a zeroed value and never crosses the FFI boundary.
@@ -18,12 +19,12 @@ use core::ffi::{c_char, c_int, c_uint, c_ulonglong, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use sdf_arc::ffi::{arc_cfg_t, arc_shadow_record_t, arc_shadow_stats_t, arc_stats_t, FILE};
 use sdf_arc::scheduler::SchedulerStats;
 use sdf_arc::sidecar::{
-    Counters, Histogram, ShadowRecord, ShadowStats, Sidecar, SidecarConfig, SidecarMode,
+    Counters, Histogram, Ingress, ShadowRecord, ShadowStats, Sidecar, SidecarConfig, SidecarMode,
     SubmitError,
 };
 use sdf_arc::{ArcMode, ArcParams};
@@ -43,6 +44,9 @@ struct State {
 }
 
 static SIDECAR: Mutex<Option<State>> = Mutex::new(None);
+/// Producer handle: submission clones this Arc and pushes without the pump
+/// mutex, so apply work never blocks the recovery thread.
+static INGRESS: Mutex<Option<Arc<Ingress>>> = Mutex::new(None);
 /// The C sidecar keeps `applied` and the requested mode inspectable after
 /// stop(); the Rust state is dropped, so the last values are mirrored here.
 static LAST_APPLIED: AtomicU64 = AtomicU64::new(0);
@@ -400,12 +404,14 @@ pub unsafe extern "C" fn arc_sidecar_start(cfg: *const arc_cfg_t, mode: c_int) -
             Ok(sidecar) => {
                 LAST_APPLIED.store(0, Ordering::Relaxed);
                 LAST_MODE.store(sidecar_mode_int(mode), Ordering::Relaxed);
+                let ingress = sidecar.ingress();
                 *lock() = Some(State {
                     sidecar,
                     observer: None,
                     observer_ctx: 0,
                     endpoint: 0,
                 });
+                *INGRESS.lock().unwrap_or_else(|p| p.into_inner()) = Some(ingress);
                 0
             }
             Err(_) => -EINVAL,
@@ -425,12 +431,8 @@ pub unsafe extern "C" fn arc_sidecar_submit(
         if entry.is_null() && len > 0 {
             return -EINVAL;
         }
-        let mut state = match SIDECAR.try_lock() {
-            Ok(state) => state,
-            Err(TryLockError::WouldBlock) => return -EAGAIN,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        };
-        let Some(state) = state.as_mut() else {
+        let ingress = INGRESS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let Some(ingress) = ingress else {
             return -EINVAL;
         };
         let bytes = if len == 0 {
@@ -438,7 +440,7 @@ pub unsafe extern "C" fn arc_sidecar_submit(
         } else {
             unsafe { std::slice::from_raw_parts(entry as *const u8, len) }
         };
-        match state.sidecar.submit(bytes, producer_ts) {
+        match ingress.submit(bytes, producer_ts) {
             Ok(()) => 0,
             Err(SubmitError::Full) => -EAGAIN,
             Err(SubmitError::Invalid) => -EINVAL,
@@ -518,6 +520,7 @@ pub extern "C" fn arc_sidecar_stop() {
             LAST_APPLIED.store(sidecar.applied(), Ordering::Relaxed);
             LAST_MODE.store(sidecar_mode_int(sidecar.mode()), Ordering::Relaxed);
         }
+        *INGRESS.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if endpoint != 0 {
             unsafe { sdf_metrics_endpoint_stop(endpoint as *mut c_void) };
         }

@@ -8,7 +8,7 @@
 //! C sidecar remains the production implementation until the FFI, renderer,
 //! and endpoint slices land.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod ffi;
 pub mod heap;

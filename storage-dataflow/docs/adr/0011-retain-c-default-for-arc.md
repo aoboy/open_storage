@@ -43,9 +43,8 @@ C remains the default ARC implementation.
 - Both implementations are maintained and gated; the C arm remains the
   production path.
 - The comparison window stays open. The known gaps in the review (caller-
-  memory pacer slab with no destroy entry, `try_lock` submission vs the C
-  SPSC ring, uninstrumented Rust, absent RPM/cluster/TLS evidence) are
-  recorded rather than waived.
+  memory pacer slab with no destroy entry, uninstrumented Rust, absent
+  RPM/cluster/TLS evidence) are recorded rather than waived.
 - Rollback is trivial because no switch occurs: the default build never
   contains the Rust ARC objects.
 

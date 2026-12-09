@@ -151,6 +151,8 @@ If a claim here conflicts with the tree, fix this file.
   declaration surfaces and the layout gate compiles two translation units.
 - The Rust sidecar owns its pacer; the opt-in pacer exports keep the pacer
   object in caller memory (`PacerObject`), and auto parameters are ported.
+  Submission uses a lock-free SPSC ingress (producer-serialised); the pump
+  holds only the engine mutex.
   The pacer slab allocation lives until process exit because the ABI has no
   destroy entry; `delta_clamps` stays zero exactly like the C counter.
 - The variant sanitizer leg runs ASan+UBSan and TSan; ASan disables leak detection: the caller-placed Rust pacer

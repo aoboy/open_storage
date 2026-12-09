@@ -13,6 +13,10 @@
 //! thread-safe singleton, and the FFI exports. The Rust sidecar is not called
 //! by the C build yet; C remains the default and production implementation.
 
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use crate::heap::Release;
 use crate::pacer::Pacer;
 use crate::percentile;
@@ -151,45 +155,102 @@ impl Default for Slot {
     }
 }
 
-/// Fixed-capacity ingress ring: the producer never blocks and a full ring
-/// refuses the caller (the entry stays caller-owned, as in the C sidecar).
-struct SlotRing {
-    slots: Vec<Slot>,
-    head: usize,
-    len: usize,
+/// Lock-free SPSC ingress: one producer pushes without blocking, the pump
+/// pops. A producer mutex keeps the SPSC contract safe if callers race; the
+/// pump never takes it, so submission does not wait for apply work.
+pub struct Ingress {
+    slots: Box<[UnsafeCell<Slot>]>,
+    mask: usize,
+    entry_max: usize,
+    head: AtomicUsize,
+    tail: AtomicUsize,
+    producer: Mutex<()>,
+    accepted: AtomicU64,
+    caller_refused: AtomicU64,
+    invalid: AtomicU64,
+    engine: AtomicU64,
 }
 
-impl SlotRing {
-    fn new(capacity: usize) -> Self {
+// SAFETY: the ring is SPSC — one producer (serialised by `producer`) writes
+// `slots[tail & mask]` before publishing `tail`, and the single pump reads
+// `slots[head & mask]` before publishing `head`. No two threads touch the
+// same slot concurrently.
+unsafe impl Sync for Ingress {}
+
+impl Ingress {
+    pub fn new(capacity: usize, entry_max: usize) -> Self {
         Self {
-            slots: vec![Slot::default(); capacity],
-            head: 0,
-            len: 0,
+            slots: (0..capacity)
+                .map(|_| UnsafeCell::new(Slot::default()))
+                .collect(),
+            mask: capacity - 1,
+            entry_max,
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+            producer: Mutex::new(()),
+            accepted: AtomicU64::new(0),
+            caller_refused: AtomicU64::new(0),
+            invalid: AtomicU64::new(0),
+            engine: AtomicU64::new(0),
         }
     }
 
-    fn push(&mut self, slot: Slot) -> bool {
-        if self.len == self.slots.len() {
-            return false;
+    /// Queue one entry. `Full` is caller backpressure (the entry is not
+    /// retained); `Invalid` is a rejected length.
+    pub fn submit(&self, entry: &[u8], producer_ts: u64) -> Result<(), SubmitError> {
+        let _producer = self.producer.lock().unwrap_or_else(|p| p.into_inner());
+        if entry.len() > self.entry_max || entry.len() > SLOT_BYTES {
+            self.invalid.fetch_add(1, Ordering::Relaxed);
+            return Err(SubmitError::Invalid);
         }
-        let index = (self.head + self.len) % self.slots.len();
-        self.slots[index] = slot;
-        self.len += 1;
-        true
+        let tail = self.tail.load(Ordering::Relaxed);
+        let head = self.head.load(Ordering::Acquire);
+        if tail.wrapping_sub(head) >= self.slots.len() {
+            self.caller_refused.fetch_add(1, Ordering::Relaxed);
+            return Err(SubmitError::Full);
+        }
+        let mut slot = Slot {
+            producer_ts,
+            len: entry.len(),
+            ..Slot::default()
+        };
+        slot.bytes[..entry.len()].copy_from_slice(entry);
+        // SAFETY: the producer owns this index until `tail` is published.
+        unsafe {
+            *self.slots[tail & self.mask].get() = slot;
+        }
+        self.tail.store(tail.wrapping_add(1), Ordering::Release);
+        self.accepted.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 
-    fn pop(&mut self) -> Option<Slot> {
-        if self.len == 0 {
+    fn pop(&self) -> Option<Slot> {
+        let head = self.head.load(Ordering::Relaxed);
+        let tail = self.tail.load(Ordering::Acquire);
+        if head == tail {
             return None;
         }
-        let slot = self.slots[self.head];
-        self.head = (self.head + 1) % self.slots.len();
-        self.len -= 1;
+        // SAFETY: the consumer owns this index until `head` is published.
+        let slot = unsafe { *self.slots[head & self.mask].get() };
+        self.head.store(head.wrapping_add(1), Ordering::Release);
         Some(slot)
     }
 
-    fn len(&self) -> usize {
-        self.len
+    fn is_empty(&self) -> bool {
+        self.head.load(Ordering::Acquire) == self.tail.load(Ordering::Acquire)
+    }
+
+    fn note_engine_drop(&self) {
+        self.engine.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn counters(&self) -> Counters {
+        Counters {
+            accepted: self.accepted.load(Ordering::Relaxed),
+            caller_refused: self.caller_refused.load(Ordering::Relaxed),
+            invalid: self.invalid.load(Ordering::Relaxed),
+            engine: self.engine.load(Ordering::Relaxed),
+        }
     }
 }
 
@@ -320,11 +381,9 @@ pub struct Sidecar {
     pacer: Pacer,
     requested_mode: SidecarMode,
     applied_mode: SidecarMode,
-    entry_max: usize,
     applied: u64,
     pending: Option<Slot>,
-    ring: SlotRing,
-    counters: Counters,
+    ingress: Arc<Ingress>,
     shadow: ShadowEvidence,
     release_batch: Histogram,
     live_added: Histogram,
@@ -349,11 +408,9 @@ impl Sidecar {
             pacer,
             requested_mode: mode,
             applied_mode: mode,
-            entry_max,
             applied: 0,
             pending: None,
-            ring: SlotRing::new(capacity),
-            counters: Counters::default(),
+            ingress: Arc::new(Ingress::new(capacity, entry_max)),
             shadow: ShadowEvidence::new(config.budget_ns),
             release_batch: Histogram::default(),
             live_added: Histogram::default(),
@@ -382,22 +439,12 @@ impl Sidecar {
     /// Queue one entry. `Full` is caller backpressure (the entry is not
     /// retained); `Invalid` is a rejected length. The pump applies it.
     pub fn submit(&mut self, entry: &[u8], producer_ts: u64) -> Result<(), SubmitError> {
-        if entry.len() > self.entry_max || entry.len() > SLOT_BYTES {
-            self.counters.invalid += 1;
-            return Err(SubmitError::Invalid);
-        }
-        let mut slot = Slot {
-            producer_ts,
-            len: entry.len(),
-            ..Slot::default()
-        };
-        slot.bytes[..entry.len()].copy_from_slice(entry);
-        if !self.ring.push(slot) {
-            self.counters.caller_refused += 1;
-            return Err(SubmitError::Full);
-        }
-        self.counters.accepted += 1;
-        Ok(())
+        self.ingress.submit(entry, producer_ts)
+    }
+
+    /// Shared ingress for the FFI producer; the pump keeps the sidecar lock.
+    pub fn ingress(&self) -> Arc<Ingress> {
+        Arc::clone(&self.ingress)
     }
 
     /// One poll iteration: apply a requested flip, drain the ring into the
@@ -452,7 +499,7 @@ impl Sidecar {
     }
 
     pub fn counters(&self) -> Counters {
-        self.counters
+        self.ingress.counters()
     }
 
     pub fn shadow_stats(&self) -> ShadowStats {
@@ -478,7 +525,7 @@ impl Sidecar {
             } else {
                 self.drain_all(now_ns, apply)?;
             }
-            if self.pending.is_none() && self.ring.len() == 0 && self.pacer.in_flight() == 0 {
+            if self.pending.is_none() && self.ingress.is_empty() && self.pacer.in_flight() == 0 {
                 break;
             }
         }
@@ -529,7 +576,7 @@ impl Sidecar {
             }
             accepted += 1;
         }
-        while let Some(slot) = self.ring.pop() {
+        while let Some(slot) = self.ingress.pop() {
             if !self.ingest_one(&slot, now_ns, apply)? {
                 self.pending = Some(slot);
                 break;
@@ -557,7 +604,7 @@ impl Sidecar {
             Err(_) => {
                 // The ring already accepted the entry, so this is an engine
                 // drop, not caller backpressure.
-                self.counters.engine += 1;
+                self.ingress.note_engine_drop();
                 return Ok(true);
             }
         };
@@ -877,6 +924,35 @@ mod tests {
         sidecar.pump_once(0, &mut |_, _| {}).unwrap();
         sidecar.pump_once(20_000_000, &mut |_, _| {}).unwrap();
         assert_eq!(sidecar.shadow_stats().budget_alerts, 1);
+    }
+
+    #[test]
+    fn ingress_is_spsc_safe() {
+        let ingress = Arc::new(Ingress::new(8, 64));
+        let producer = Arc::clone(&ingress);
+        let handle = std::thread::spawn(move || {
+            for index in 0..1000u32 {
+                let entry = [(index & 0xff) as u8; 64];
+                loop {
+                    match producer.submit(&entry, index as u64) {
+                        Ok(()) => break,
+                        Err(SubmitError::Full) => std::thread::yield_now(),
+                        Err(SubmitError::Invalid) => panic!("valid entry refused"),
+                    }
+                }
+            }
+        });
+        let mut seen = 0u32;
+        while seen < 1000 {
+            if ingress.pop().is_some() {
+                seen += 1;
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        handle.join().unwrap();
+        assert!(ingress.is_empty());
+        assert_eq!(ingress.counters().accepted, 1000);
     }
 
     #[test]
