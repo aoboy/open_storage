@@ -18,6 +18,8 @@ python3 "$ROOT/scripts/check_arc_symbols.py" --header "$ROOT/include/sdf/arc.h" 
     --archive "$BUILD/libsdf_arc.a"
 ctest --test-dir "$BUILD" --output-on-failure
 
+"$ROOT/scripts/test_rust_arc_sanitize.sh"
+
 # C/Rust auto-parameter differential (internal test seams, fixed clock).
 "$ROOT/scripts/test_rust_arc_auto_diff.sh"
 

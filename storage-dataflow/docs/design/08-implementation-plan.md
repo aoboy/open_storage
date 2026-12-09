@@ -2163,7 +2163,9 @@ Auto-parameter adaptation (`auto_params=1`) is ported (RTT-driven U,
 inter-arrival delta window, reorder guard); a C/Rust differential over the
 internal `arc_debug_params` seam runs the same fixed-clock stream against both
 pacers and diffs the parameter trace. The C suite still pins it off.
-A paired ARC benchmark (`make bench-arc-paired`) runs the same `bench_arc`
+The full swap also runs under C ASan+UBSan (the Rust staticlib is not
+instrumented; leak detection is off because the caller-placed Rust pacer has
+no destroy entry). A paired ARC benchmark (`make bench-arc-paired`) runs the same `bench_arc`
 workloads in both arms, requires matching release counts, and records local
 medians; the W6.12 gate still needs a named reference runner and seven
 retained samples, so no performance claim is made. The both-variant Python

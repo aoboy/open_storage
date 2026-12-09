@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Variant sanitizers: `test_rust_arc_sanitize.sh` runs C ASan+UBSan on the
+  full Rust pacer+sidecar (27/27). Rust is uninstrumented; leaks are disabled
+  because the pacer has no destroy entry.
 - Comparison window: `make bench-arc-paired` builds `bench_arc` against both
   pacers, requires matching release counts, and records per-iteration
   ns/block. Local medians (5 iters, local runner): immediate C 113.12 /

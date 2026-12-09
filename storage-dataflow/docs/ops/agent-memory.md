@@ -153,6 +153,8 @@ If a claim here conflicts with the tree, fix this file.
   object in caller memory (`PacerObject`), and auto parameters are ported.
   The pacer slab allocation lives until process exit because the ABI has no
   destroy entry; `delta_clamps` stays zero exactly like the C counter.
+- The variant ASan leg disables leak detection: the caller-placed Rust pacer
+  has no destroy entry, so its slab is intentionally leaked until exit.
 - `bench_arc`'s `sink` mixes `release_ts` (wall clock); the paired bench
   compares release counts, not checksums.
 - `arc_debug_params` is a test-only seam present in both pacers; the C/Rust
