@@ -34,8 +34,9 @@ both-variant consumer matrix and the comparison window.
   because the pacer has no destroy entry.
 - Comparison window: `make bench-arc-paired` builds `bench_arc` against both
   pacers, requires matching release counts, and records per-iteration
-  ns/block. Local medians (5 iters, local runner): immediate C 113.12 /
-  Rust 162.34, QG C 116.30 / Rust 150.66. Recorded only, not a gate claim.
+  ns/block; `make bench` also records it when cargo exists. Local medians vary
+  across runs (observed: immediate C 113-123 / Rust 155-162, QG C 116-127 /
+  Rust 151-159 ns/block). Recorded only, not a gate claim.
   `bench_arc_paired_history.py` rejects `runner=local` and requires seven
   paired samples; the current five local samples are explicitly not evidence.
 - Both-variant Python suite: `test_rust_arc_python.sh` builds each variant's

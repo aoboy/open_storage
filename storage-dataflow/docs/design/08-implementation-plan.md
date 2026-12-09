@@ -2165,8 +2165,8 @@ internal `arc_debug_params` seam runs eight seeded fixed-clock streams against
 both pacers and diffs the parameter traces. The C suite still pins it off.
 The full swap also runs under C ASan+UBSan and TSan (the Rust staticlib is not
 instrumented; leak detection is off because the caller-placed Rust pacer has
-no destroy entry). A paired ARC benchmark (`make bench-arc-paired`) runs the same `bench_arc`
-workloads in both arms, requires matching release counts, and records local
+no destroy entry). A paired ARC benchmark (`make bench-arc-paired`, also recorded by `make
+bench` when cargo exists) runs the same `bench_arc` workloads in both arms, requires matching release counts, and records local
 medians; the W6.12 gate still needs a named reference runner and seven
 retained samples; `bench_arc_paired_history.py` enforces that label and sample
 count and rejects `runner=local`, so no performance claim is made. The both-variant Python

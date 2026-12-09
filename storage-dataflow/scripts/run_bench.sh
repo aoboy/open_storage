@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bench harness (plan W0.5): C data-plane micro-benches recorded to
-# build/bench_results.txt (never ctest-gated), then the Python
-# control-plane bench as leg 2. Thresholds activate with their waves
+# build/bench_results.txt (never ctest-gated), the paired C/Rust ARC record
+# when cargo exists (W6.18 comparison window), then the Python control-plane
+# bench as leg 2. Thresholds activate with their waves
 # (wm gate: W2.6; arc gate: W4.2).
 set -euo pipefail
 
@@ -55,6 +56,14 @@ if [[ -n "${SDF_BENCH_REFERENCE_RUNNER:-}" ]]; then
     ARC_GATE+=(--reference-runner "$SDF_BENCH_REFERENCE_RUNNER")
 fi
 python3 scripts/bench_arc_gate.py "${ARC_GATE[@]}"
+
+# W6.18: paired C/Rust ARC record for the comparison window. Recorded only;
+# a named reference runner still supplies the retained samples.
+if command -v cargo >/dev/null 2>&1; then
+    ./scripts/bench_arc_paired.sh
+else
+    echo "# cargo absent; paired ARC record skipped" >&2
+fi
 
 # Leg 2 — control-plane bench (unchanged behavior; args pass through).
 PYTHONPATH="$ROOT/python${PYTHONPATH:+:$PYTHONPATH}" \
