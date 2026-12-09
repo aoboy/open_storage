@@ -7,5 +7,5 @@ Name: sdf_arc
 Description: Storage Dataflow Stack — Adaptive Release Control (ARC-QG) pacing core + sidecar
 Version: @PROJECT_VERSION@
 Requires: sdf_common
-Libs: -L${libdir} -lsdf_arc -lm
+Libs: -L${libdir} -lsdf_arc @SDF_ARC_PC_NATIVE_LIBS@
 Cflags: -I${includedir}

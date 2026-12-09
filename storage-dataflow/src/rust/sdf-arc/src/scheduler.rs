@@ -18,6 +18,7 @@ pub struct SchedulerStats {
     pub added_p50_ns: f64,
     pub added_p95_ns: f64,
     pub added_p99_ns: f64,
+    pub added_count: u64,
     pub interval_error_max_ns: u64,
 }
 
@@ -66,6 +67,14 @@ impl Scheduler {
         self.mode
     }
 
+    pub fn d(&self) -> f64 {
+        self.estimator.d()
+    }
+
+    pub fn e(&self) -> f64 {
+        self.estimator.e()
+    }
+
     pub fn set_mode(&mut self, mode: ArcMode) {
         self.mode = mode;
     }
@@ -78,6 +87,7 @@ impl Scheduler {
             added_p50_ns: percentile(&self.added_samples, self.added_n, 0.50),
             added_p95_ns: percentile(&self.added_samples, self.added_n, 0.95),
             added_p99_ns: percentile(&self.added_samples, self.added_n, 0.99),
+            added_count: self.added_n as u64,
             ..self.stats
         }
     }

@@ -24,6 +24,57 @@ const SLOT_BYTES: usize = 248;
 /// Shadow schedule records retained (the public `ARC_SHADOW_RECORD_CAP`).
 const SHADOW_RECORD_CAP: usize = 256;
 const SHADOW_RES: usize = 256;
+const HISTOGRAM_BUCKETS: usize = 32;
+
+/// Mirrors the C `sdf_histogram_t` bucket rule: le=1, le=2^(i+1)-1, +Inf.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Histogram {
+    count: u64,
+    sum: u64,
+    buckets: [u64; HISTOGRAM_BUCKETS],
+}
+
+impl Histogram {
+    pub fn observe(&mut self, value: u64) {
+        self.count += 1;
+        self.sum += value;
+        self.buckets[bucket_index(value)] += 1;
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    pub fn sum(&self) -> u64 {
+        self.sum
+    }
+
+    pub fn bucket(&self, index: usize) -> u64 {
+        self.buckets.get(index).copied().unwrap_or(0)
+    }
+
+    pub fn bucket_bound(index: usize) -> u64 {
+        if index == 0 {
+            1
+        } else if index >= HISTOGRAM_BUCKETS - 1 {
+            u64::MAX
+        } else {
+            (1u64 << (index + 1)) - 1
+        }
+    }
+}
+
+fn bucket_index(value: u64) -> usize {
+    if value <= 1 {
+        0
+    } else {
+        (63 - value.leading_zeros() as usize).min(HISTOGRAM_BUCKETS - 1)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidecarMode {
@@ -135,6 +186,10 @@ impl SlotRing {
         self.head = (self.head + 1) % self.slots.len();
         self.len -= 1;
         Some(slot)
+    }
+
+    fn len(&self) -> usize {
+        self.len
     }
 }
 
@@ -271,6 +326,9 @@ pub struct Sidecar {
     ring: SlotRing,
     counters: Counters,
     shadow: ShadowEvidence,
+    release_batch: Histogram,
+    live_added: Histogram,
+    shadow_added: Histogram,
 }
 
 impl Sidecar {
@@ -297,6 +355,9 @@ impl Sidecar {
             ring: SlotRing::new(capacity),
             counters: Counters::default(),
             shadow: ShadowEvidence::new(config.budget_ns),
+            release_batch: Histogram::default(),
+            live_added: Histogram::default(),
+            shadow_added: Histogram::default(),
         };
         sidecar.pacer.set_mode(pacer_mode(mode));
         if mode == SidecarMode::Shadow {
@@ -366,6 +427,26 @@ impl Sidecar {
         self.pacer.stats()
     }
 
+    pub fn d(&self) -> f64 {
+        self.pacer.d()
+    }
+
+    pub fn e(&self) -> f64 {
+        self.pacer.e()
+    }
+
+    pub fn release_batch_histogram(&self) -> &Histogram {
+        &self.release_batch
+    }
+
+    pub fn live_added_histogram(&self) -> &Histogram {
+        &self.live_added
+    }
+
+    pub fn shadow_added_histogram(&self) -> &Histogram {
+        &self.shadow_added
+    }
+
     pub fn applied(&self) -> u64 {
         self.applied
     }
@@ -381,6 +462,28 @@ impl Sidecar {
 
     pub fn shadow_records(&self, out: &mut [ShadowRecord]) -> usize {
         self.shadow.copy_records(out)
+    }
+
+    /// Deliver every accepted entry before the sidecar stops (C parity).
+    pub fn shutdown(
+        &mut self,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<(), &'static str> {
+        for _ in 0..1_000_000 {
+            self.ingest(now_ns, apply)?;
+            if self.applied_mode == SidecarMode::Shadow {
+                self.pacer.discard_all();
+                self.shadow.stats.scheduled_backlog = 0;
+            } else {
+                self.drain_all(now_ns, apply)?;
+            }
+            if self.pending.is_none() && self.ring.len() == 0 && self.pacer.in_flight() == 0 {
+                break;
+            }
+        }
+        self.shadow.mark_inactive();
+        Ok(())
     }
 
     fn apply_transition(
@@ -407,6 +510,7 @@ impl Sidecar {
         self.pacer.set_mode(pacer_mode(want));
         if want == SidecarMode::Shadow {
             self.shadow.enter_epoch();
+            self.shadow_added.reset();
         }
         self.applied_mode = want;
         Ok(())
@@ -471,22 +575,33 @@ impl Sidecar {
         now_ns: u64,
         apply: &mut impl FnMut(&[u8], u64),
     ) -> Result<usize, &'static str> {
+        let mode = self.applied_mode;
         let Self {
             pacer,
-            applied_mode,
             applied,
             shadow,
+            release_batch,
+            live_added,
+            shadow_added,
             ..
         } = self;
-        let shadow_mode = *applied_mode == SidecarMode::Shadow;
-        pacer.apply_due(now_ns, &mut |bytes, release, release_ts| {
-            if shadow_mode {
+        let released = pacer.apply_due(now_ns, &mut |bytes, release, release_ts| {
+            let added = release_ts.saturating_sub(release.a_n);
+            if mode == SidecarMode::Shadow {
                 shadow.note_release(release, release_ts);
+                shadow_added.observe(added);
             } else {
+                if mode == SidecarMode::Live {
+                    live_added.observe(added);
+                }
                 apply(bytes, release_ts);
                 *applied += 1;
             }
-        })
+        })?;
+        if released > 0 {
+            release_batch.observe(released as u64);
+        }
+        Ok(released)
     }
 
     /// Deliver every accepted entry before a semantics change: live/killed

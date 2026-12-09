@@ -45,5 +45,8 @@ set_target_properties(sdf::sdf_fountain PROPERTIES
     INTERFACE_LINK_LIBRARIES "sdf::sdf_common;sdf::nanorq;${_sdf_fountain_native_libs}")
 set_target_properties(sdf::sdf_fluid PROPERTIES
     INTERFACE_LINK_LIBRARIES "sdf::sdf_common;sdf::sdf_wm;sdf::sdf_fountain;sdf::sdf_origin_registry;m")
+# The Rust sidecar arm needs rustc's native support libraries; the C arm
+# keeps the original m-only surface.
+set(_sdf_arc_native_libs "@SDF_ARC_CMAKE_NATIVE_LIBS@")
 set_target_properties(sdf::sdf_arc PROPERTIES
-    INTERFACE_LINK_LIBRARIES "sdf::sdf_common;m")
+    INTERFACE_LINK_LIBRARIES "sdf::sdf_common;${_sdf_arc_native_libs}")

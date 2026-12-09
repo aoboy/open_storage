@@ -9,13 +9,20 @@ Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 W6.18 opt-in Rust ARC. The estimator, release queue, QG guard/deadline drain,
 release statistics, slab/callback storage, shadow/live/killed sidecar modes,
 public-ABI declaration seam (20 functions), C/Rust layout gate, archive-symbol
-gate, and the Rust sidecar pump/flip/retention/shadow-record state machine have
-landed. Next: the sidecar renderer, POSIX endpoint, thread-safe singleton, and
-FFI exports, then the `SDF_USE_RUST_ARC=ON|OFF` definition swap, the installed
-consumer matrix, and panic containment.
+gate, the Rust sidecar pump/flip/retention/shadow-record state machine, and the
+13-symbol Rust sidecar FFI (renderer, shared endpoint, singleton, panic
+containment) have landed. `SDF_USE_RUST_ARC=ON` swaps the sidecar and passes
+the C suite; the C pacer is retained. Next: the seven pacer FFI exports
+(auto-parameter/budget/delta-clamp counters, caller-memory placement), then the
+both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Rust ARC sidecar FFI + opt-in swap: `sdf-arc-ffi` exports the 13 sidecar
+  symbols and the test observer with panic containment; `SDF_USE_RUST_ARC=ON`
+  merges it into `libsdf_arc.a` with the C pacer retained and passes 28/28
+  CTest, the archive-symbol gate, and a C ABI probe. Renderer and shared C
+  endpoint included.
 - Rust ARC sidecar slice: the crate now mirrors the C pump (one-pump flips,
   shadow/live/killed, pending-slot retention, shadow epoch/records/stats) over
   preallocated fixed-slot storage; 37 crate tests. Renderer, endpoint,
@@ -42,10 +49,9 @@ consumer matrix, and panic containment.
 
 ## Open / blocked
 
-- W6.18: definition swap/symbol parity; sidecar production parity; installed
-  consumer matrix; panic containment. C remains the default. The archive-symbol
-  gate now pins `libsdf_arc.a` to the declared ABI; the swap is blocked on the
-  Rust sidecar because the C sidecar reads pacer internals.
+- W6.18: the sidecar half of the swap is green; the seven pacer exports,
+  both-variant Python/e2e/fuzz/installed-consumer legs, and the comparison
+  window remain. C remains the default.
 - Graphify: optional local tool; no controlled A/B on representative tasks,
   and cross-language CFFI/Rust-FFI edges are absent. Do not make it mandatory
   or cite it as evidence.
@@ -66,6 +72,7 @@ consumer matrix, and panic containment.
 | Gate | Revision | Result |
 |---|---|---|
 | `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 37/37 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `SDF_USE_RUST_ARC=ON` | this change, 2026-12-09 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 10 internal symbols; C ABI probe |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |

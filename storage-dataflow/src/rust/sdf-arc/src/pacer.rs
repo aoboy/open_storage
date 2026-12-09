@@ -103,7 +103,9 @@ impl Pacer {
         Ok(())
     }
 
-    /// Release up to `batch_max` due entries through a callback.
+    /// Release due entries through a callback. Mirrors the C `arc_poll`
+    /// batch loop: `batch_max` bounds the number of drain passes, and one
+    /// pass releases everything due (the C `arc_drain` is unbounded).
     pub fn apply_due(
         &mut self,
         now_ns: u64,
@@ -118,12 +120,20 @@ impl Pacer {
             batch_max,
             ..
         } = self;
-        scheduler.drain_with(now_ns, *batch_max, &mut |release| {
-            let slot = release.slot as usize;
-            apply(&slots[slot][..lens[slot]], &release, now_ns);
-            used[slot] = false;
-            free.push(release.slot);
-        })
+        let mut total = 0usize;
+        while total < *batch_max {
+            let released = scheduler.drain_with(now_ns, usize::MAX, &mut |release| {
+                let slot = release.slot as usize;
+                apply(&slots[slot][..lens[slot]], &release, now_ns);
+                used[slot] = false;
+                free.push(release.slot);
+            })?;
+            if released == 0 {
+                break;
+            }
+            total += released;
+        }
+        Ok(total)
     }
 
     /// Drop the queued schedule without applying it and release the slots.
@@ -147,6 +157,14 @@ impl Pacer {
 
     pub fn stats(&self) -> SchedulerStats {
         self.scheduler.stats()
+    }
+
+    pub fn d(&self) -> f64 {
+        self.scheduler.d()
+    }
+
+    pub fn e(&self) -> f64 {
+        self.scheduler.e()
     }
 
     pub fn mode(&self) -> ArcMode {
@@ -196,7 +214,10 @@ mod tests {
     }
 
     #[test]
-    fn batch_bound_limits_each_call() {
+    fn poll_batch_matches_the_c_drain() {
+        // The C arc_poll bounds drain PASSES, and one pass releases every
+        // due entry (arc_drain is unbounded), so a batch of two still
+        // releases the whole due set in one call.
         let mut pacer = Pacer::with_batch(ArcParams::default(), 8, 16, 2).unwrap();
         for index in 0..5u64 {
             pacer.submit(b"x", 0, index).unwrap();
@@ -206,19 +227,13 @@ mod tests {
             pacer
                 .apply_due(60_000_000, &mut |_, _, _| seen += 1)
                 .unwrap(),
-            2
+            5
         );
         assert_eq!(
             pacer
                 .apply_due(60_000_000, &mut |_, _, _| seen += 1)
                 .unwrap(),
-            2
-        );
-        assert_eq!(
-            pacer
-                .apply_due(60_000_000, &mut |_, _, _| seen += 1)
-                .unwrap(),
-            1
+            0
         );
         assert_eq!(seen, 5);
     }

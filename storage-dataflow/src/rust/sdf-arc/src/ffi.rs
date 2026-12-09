@@ -68,7 +68,7 @@ pub type arc_apply_fn = Option<
 >;
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct arc_stats_t {
     pub D: c_double,
     pub E: c_double,

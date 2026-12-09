@@ -1,0 +1,16 @@
+[package]
+name = "sdf-arc-ffi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# The opt-in CMake swap artifact: exports the ARC sidecar C ABI.
+crate-type = ["staticlib"]
+
+[dependencies]
+sdf-arc = { path = "../sdf-arc" }
+
+[profile.release]
+# Panic containment at the FFI exports uses catch_unwind.
+panic = "unwind"

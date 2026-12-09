@@ -159,16 +159,75 @@ target_link_libraries(sdf_fluid PUBLIC sdf_common sdf_fountain sdf_wm
                                         sdf_origin_registry)
 target_include_directories(sdf_fluid PUBLIC include)
 
-# --- ARC pacer (plan W4, ADR-0006) -----------------------------------------
-add_library(sdf_arc STATIC
+# --- ARC pacer and sidecar (plan W4/W6.18, ADR-0006) ----------------------
+# SDF_USE_RUST_ARC replaces ONLY the sidecar translation unit. The C pacer,
+# heap, and offset estimator stay C in this slice, so the caller-provided
+# pacer object and the seven arc_* pacer symbols are unchanged.
+option(SDF_USE_RUST_ARC "Use the Rust ARC sidecar (C pacer retained)" OFF)
+set(_arc_sources
     src/c/arc/arc_heap.c
     src/c/arc/arc_offset.c
     src/c/arc/arc_pacer.c
-    src/c/arc/arc_sidecar_main.c
 )
-target_link_libraries(sdf_arc PUBLIC sdf_common m)
-target_link_libraries(sdf_arc PUBLIC sdf_common m)
+set(SDF_ARC_NATIVE_LIBS m)
+set(SDF_ARC_PC_NATIVE_LIBS "-lm")
+set(SDF_ARC_CMAKE_NATIVE_LIBS "m")
+if(SDF_USE_RUST_ARC)
+    find_program(SDF_ARC_CARGO NAMES cargo REQUIRED)
+    set(_arc_crate "${CMAKE_SOURCE_DIR}/src/rust/sdf-arc-ffi")
+    set(_arc_target "${CMAKE_CURRENT_BINARY_DIR}/rust-arc-target")
+    set(_arc_archive "${_arc_target}/release/libsdf_arc_ffi.a")
+    set(_arc_stamp "${CMAKE_CURRENT_BINARY_DIR}/sdf-arc-rust.stamp")
+    file(GLOB _arc_rust_sources CONFIGURE_DEPENDS
+        "${_arc_crate}/src/*.rs"
+        "${CMAKE_SOURCE_DIR}/src/rust/sdf-arc/src/*.rs")
+    add_custom_command(
+        OUTPUT "${_arc_stamp}"
+        COMMAND "${CMAKE_COMMAND}" -E env "CARGO_TARGET_DIR=${_arc_target}"
+            "${SDF_ARC_CARGO}" build --manifest-path "${_arc_crate}/Cargo.toml"
+            --locked --release
+        COMMAND "${CMAKE_COMMAND}" -E touch "${_arc_stamp}"
+        BYPRODUCTS "${_arc_archive}"
+        DEPENDS ${_arc_rust_sources}
+            "${_arc_crate}/Cargo.toml" "${_arc_crate}/Cargo.lock"
+        COMMENT "Building the Rust ARC sidecar staticlib"
+        VERBATIM)
+    add_custom_target(sdf_arc_rust DEPENDS "${_arc_stamp}")
+    set(_arc_link_source "${CMAKE_CURRENT_BINARY_DIR}/rust_arc_link.c")
+    add_custom_command(
+        OUTPUT "${_arc_link_source}"
+        COMMAND "${CMAKE_COMMAND}" -E copy
+            "${CMAKE_SOURCE_DIR}/cmake/rust_arc_link_anchor.c" "${_arc_link_source}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${_arc_link_source}"
+        DEPENDS "${_arc_stamp}" "${CMAKE_SOURCE_DIR}/cmake/rust_arc_link_anchor.c"
+        VERBATIM)
+    list(APPEND _arc_sources "${_arc_link_source}")
+    # rustc --print native-static-libs for the pinned Linux toolchain.
+    set(SDF_ARC_NATIVE_LIBS gcc_s util rt pthread m ${CMAKE_DL_LIBS} c)
+    set(SDF_ARC_PC_NATIVE_LIBS "-lgcc_s -lutil -lrt -lpthread -lm -l${CMAKE_DL_LIBS} -lc")
+    set(SDF_ARC_CMAKE_NATIVE_LIBS "${SDF_ARC_NATIVE_LIBS}")
+    message(STATUS "ARC sidecar: Rust (C pacer retained)")
+else()
+    list(APPEND _arc_sources src/c/arc/arc_sidecar_main.c)
+    message(STATUS "ARC sidecar: C (comparison-window default)")
+endif()
+
+add_library(sdf_arc STATIC ${_arc_sources})
+target_link_libraries(sdf_arc PUBLIC sdf_common ${SDF_ARC_NATIVE_LIBS})
 target_include_directories(sdf_arc PUBLIC include)
+if(SDF_USE_RUST_ARC)
+    add_dependencies(sdf_arc sdf_arc_rust)
+    add_custom_command(TARGET sdf_arc POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSDF_C_ARCHIVE=$<TARGET_FILE:sdf_arc>"
+            "-DSDF_RUST_ARCHIVE=${_arc_archive}"
+            "-DSDF_COMBINED_ARCHIVE=${CMAKE_CURRENT_BINARY_DIR}/libsdf_arc.combined.a"
+            "-DSDF_AR=${CMAKE_AR}"
+            "-DSDF_RANLIB=${CMAKE_RANLIB}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/merge_rust_arc.cmake"
+        COMMENT "Merging the Rust ARC sidecar into libsdf_arc.a"
+        VERBATIM)
+endif()
 
 # --- Apps (plan W2.5: the P1 proxy shell) ---------------------------------
 add_executable(wm-proxy src/c/whack_a_mole/wm_proxy_main.c)
