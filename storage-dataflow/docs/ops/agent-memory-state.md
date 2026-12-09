@@ -18,6 +18,8 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Hosted rust-seam now installs pytest and allows 45 minutes; the variant
+  Python leg skips cleanly when pytest is absent, like the rest of the gate.
 - Variant sanitizers: `test_rust_arc_sanitize.sh` runs C ASan+UBSan on the
   full Rust pacer+sidecar (27/27). Rust is uninstrumented; leaks are disabled
   because the pacer has no destroy entry.

@@ -6,6 +6,10 @@ if ! command -v cargo >/dev/null 2>&1 || ! python3 -c 'import cffi' >/dev/null 2
     echo "test_rust_arc_python: cargo or cffi absent; skipping" >&2
     exit 0
 fi
+if ! python3 -c 'import pytest' >/dev/null 2>&1; then
+    echo "test_rust_arc_python: pytest absent; skipping the variant Python leg" >&2
+    exit 0
+fi
 
 for spec in "build-rust-arc ON OFF sidecar" "build-rust-arc-pacer ON ON pacer+sidecar"; do
     set -- $spec

@@ -235,7 +235,7 @@ jobs:
       - name: Install cffi (installed-artifact leg)
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
 
       - name: Install leg (pkg-config + find_package + installed CFFI)
         run: ./scripts/test_install.sh
@@ -266,7 +266,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y binutils cmake patchelf
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
 
       - name: Build the ${{ matrix.variant }} wheel artifact
         run: ./scripts/build_wheel.sh --out build/wheel --variant "${{ matrix.variant }}"
@@ -336,7 +336,8 @@ jobs:
 
   rust-seam:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The W6.18 window adds the variant ASan/e2e/consumer/Python legs.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -347,7 +348,7 @@ jobs:
       - name: Install Python/CFFI dependencies for the installed leg
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
 
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
