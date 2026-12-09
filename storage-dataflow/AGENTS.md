@@ -11,11 +11,14 @@ map, reading budget, and traps.
 | Build + C/Python tests | `make build test` |
 | Complete local gate | `make ci` |
 | Rust seam and Rust arms | `make rust-seam rust-fountain rust-arc` |
+| Paired ARC benchmark (recorded) | `make bench-arc-paired`, `make bench-arc-paired-history RUNNER=<name>` |
 | e2e / Helm / wheel / Debian | `make e2e`, `make helm`, `scripts/test_wheel.sh`, `make deb` |
 | C formatting | `scripts/format_c.sh --write`, then `--check` |
 
 - `make ci` is serial (`.NOTPARALLEL`) and includes e2e, sanitizers, install,
-  Debian, wheel, Helm, and Rust legs. Run it with a log file.
+  Debian, wheel, Helm, and Rust legs (including both ARC swap variants, their
+  sanitizers, consumers, and per-variant Python). It takes a while; run it
+  with a log file.
 - Full `make ci` needs cargo/rustfmt/clippy, Helm 4.3.2, and kubeconform 0.8.0
   on `PATH`. Local session paths used so far: `~/.cargo/bin`,
   `/tmp/helm/linux-amd64`, `/tmp/kubeconform` (ephemeral — check first).
@@ -51,9 +54,14 @@ map, reading budget, and traps.
 
 - `include/sdf/*.h` is the ABI contract. No ABI or layout change without an ADR
   and golden-vector updates (ADR-0001/0009).
-- C is the default for fountain LT and ARC. Rust LT is opt-in
-  (`SDF_USE_RUST_FOUNTAIN=ON`); Rust ARC is partial and not wired into the
-  public ABI. Never flip either default without explicit authorization.
+- C is the default for fountain LT and ARC (ADR-0010, ADR-0011). Rust LT is
+  opt-in (`SDF_USE_RUST_FOUNTAIN=ON`). Rust ARC is opt-in too:
+  `SDF_USE_RUST_ARC=ON` swaps the sidecar; adding
+  `SDF_USE_RUST_ARC_PACER=ON` swaps the full public surface. Both pass the C
+  suite, e2e, per-variant Python, installed consumers, sanitizers, and the
+  auto-parameter differential. Never flip either default without the ADR-0011
+  conditions (hosted matrix at a recorded revision and seven named-runner
+  paired samples).
 - HTTPS remains fail-closed; POSIX is the only HTTP implementation and
   `SDF_HAVE_CURL` is not admitted. Preserve loopback determinism, exact stats,
   goldens, and fail-closed behavior.
