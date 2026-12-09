@@ -155,6 +155,8 @@ If a claim here conflicts with the tree, fix this file.
   destroy entry; `delta_clamps` stays zero exactly like the C counter.
 - The variant sanitizer leg runs ASan+UBSan and TSan; ASan disables leak detection: the caller-placed Rust pacer
   has no destroy entry, so its slab is intentionally leaked until exit.
+- Away from a named runner, `bench_arc_paired_history.py` exits 1 by design
+  (local samples are not evidence); use it to check retention, not to waive it.
 - `bench_arc`'s `sink` mixes `release_ts` (wall clock); the paired bench
   compares release counts, not checksums.
 - ADR-0011 retains C as the ARC default; the W6.18 comparison review records

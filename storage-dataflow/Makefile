@@ -1,4 +1,4 @@
-.PHONY: all build test bench bench-paired bench-arc-paired e2e helm format lint doc clean asan tsan ci install deb wheel wheel-test rust-seam rust-fountain rust-arc
+.PHONY: all build test bench bench-paired bench-arc-paired bench-arc-paired-history e2e helm format lint doc clean asan tsan ci install deb wheel wheel-test rust-seam rust-fountain rust-arc
 
 # Gates run serially (plan W0.5): a gate that races another gate is not
 # a gate.
@@ -21,6 +21,11 @@ bench-paired:
 # W6.18 comparison window: paired C/Rust ARC benchmark (recorded only).
 bench-arc-paired:
 	./scripts/bench_arc_paired.sh
+
+# W6.12/W6.18 retention check: needs seven paired samples on a named runner.
+bench-arc-paired-history:
+	python3 scripts/bench_arc_paired_history.py \
+		--history out/bench/arc_paired.txt $(if $(RUNNER),--runner "$(RUNNER)",)
 
 e2e:
 	./tests/system/e2e_cache_fill.sh

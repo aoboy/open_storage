@@ -32,6 +32,8 @@ both-variant consumer matrix and the comparison window.
   pacers, requires matching release counts, and records per-iteration
   ns/block. Local medians (5 iters, local runner): immediate C 113.12 /
   Rust 162.34, QG C 116.30 / Rust 150.66. Recorded only, not a gate claim.
+  `bench_arc_paired_history.py` rejects `runner=local` and requires seven
+  paired samples; the current five local samples are explicitly not evidence.
 - Both-variant Python suite: `test_rust_arc_python.sh` builds each variant's
   CFFI extension (`build_ffi --build-dir`), regenerates that tree's metric
   fixtures via ctest, and runs all 127 Python tests; both variants pass.

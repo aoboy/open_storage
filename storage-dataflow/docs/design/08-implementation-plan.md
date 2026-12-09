@@ -2168,7 +2168,8 @@ instrumented; leak detection is off because the caller-placed Rust pacer has
 no destroy entry). A paired ARC benchmark (`make bench-arc-paired`) runs the same `bench_arc`
 workloads in both arms, requires matching release counts, and records local
 medians; the W6.12 gate still needs a named reference runner and seven
-retained samples, so no performance claim is made. The both-variant Python
+retained samples; `bench_arc_paired_history.py` enforces that label and sample
+count and rejects `runner=local`, so no performance claim is made. The both-variant Python
 leg now runs the
 full 127-test suite with each variant's CFFI extension (build_ffi
 `--build-dir`); the e2e legs and the installed consumer matrix (pkg-config,
