@@ -1,4 +1,4 @@
-.PHONY: all build test bench bench-paired e2e helm format lint doc clean asan tsan ci install deb wheel wheel-test rust-seam rust-fountain rust-arc
+.PHONY: all build test bench bench-paired bench-arc-paired e2e helm format lint doc clean asan tsan ci install deb wheel wheel-test rust-seam rust-fountain rust-arc
 
 # Gates run serially (plan W0.5): a gate that races another gate is not
 # a gate.
@@ -17,6 +17,10 @@ bench:
 
 bench-paired:
 	./scripts/bench_fountain_paired.sh
+
+# W6.18 comparison window: paired C/Rust ARC benchmark (recorded only).
+bench-arc-paired:
+	./scripts/bench_arc_paired.sh
 
 e2e:
 	./tests/system/e2e_cache_fill.sh
