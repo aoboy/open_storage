@@ -1,12 +1,29 @@
-//! ARC sidecar-mode semantics (W6.18 slice).
+//! ARC sidecar state machine (W6.18 slice).
 //!
-//! Shadow applies each accepted entry immediately and later drains the QG
-//! schedule without applying again; live applies on schedule; killed applies
-//! the accepted backlog immediately. The C sidecar remains the production
-//! implementation until the FFI/consumer slices land.
+//! Mirrors `arc_sidecar_main.c` without touching pacer internals: the sidecar
+//! owns its pacer, an SPSC-shaped ingress ring (single-threaded here; the FFI
+//! adapter supplies the atomics), the pending-slot retention rule, the
+//! one-pump mode flip, and the W6.10 shadow epoch/records/statistics.
+//!
+//! Modes: shadow applies every accepted entry immediately and records the QG
+//! schedule without applying it again; live applies on schedule; killed is the
+//! IMMEDIATE oracle and drains the accepted backlog on the flip pump.
+//!
+//! Remaining W6.18 work: the Prometheus renderer, the POSIX endpoint, the
+//! thread-safe singleton, and the FFI exports. The Rust sidecar is not called
+//! by the C build yet; C remains the default and production implementation.
 
+use crate::heap::Release;
 use crate::pacer::Pacer;
+use crate::percentile;
+use crate::scheduler::SchedulerStats;
 use crate::{ArcMode, ArcParams, Schedule};
+
+/// Entry bytes per ingress slot (the C sidecar's `SIDECAR_SLOT_BYTES`).
+const SLOT_BYTES: usize = 248;
+/// Shadow schedule records retained (the public `ARC_SHADOW_RECORD_CAP`).
+const SHADOW_RECORD_CAP: usize = 256;
+const SHADOW_RES: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidecarMode {
@@ -15,67 +32,491 @@ pub enum SidecarMode {
     Killed,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SidecarConfig {
+    pub capacity: usize,
+    pub entry_max: usize,
+    pub batch_max: usize,
+    pub budget_ns: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
+    pub accepted: u64,
+    pub caller_refused: u64,
+    pub invalid: u64,
+    pub engine: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShadowRecord {
+    pub block_n: u64,
+    pub seq: u64,
+    pub s_n: u64,
+    pub a_n: u64,
+    pub t_n: u64,
+    pub release_ns: u64,
+    pub len: u32,
+    pub released: u32,
+    pub immediate_applied: u32,
+    pub reserved: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShadowStats {
+    pub epoch: u64,
+    pub schedule_releases: u64,
+    pub immediate_applies: u64,
+    pub schedule_samples: u64,
+    pub budget_alerts: u64,
+    pub last_schedule_release_ns: u64,
+    pub last_immediate_apply_ns: u64,
+    pub scheduled_backlog: u64,
+    pub record_total: u64,
+    pub record_dropped: u64,
+    pub added_p50_ns: f64,
+    pub added_p95_ns: f64,
+    pub added_p99_ns: f64,
+    pub record_count: u32,
+    pub active: u32,
+    pub schedule_mode: u32,
+    pub reserved: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    producer_ts: u64,
+    len: usize,
+    bytes: [u8; SLOT_BYTES],
+}
+
+impl Default for Slot {
+    fn default() -> Self {
+        Self {
+            producer_ts: 0,
+            len: 0,
+            bytes: [0; SLOT_BYTES],
+        }
+    }
+}
+
+/// Fixed-capacity ingress ring: the producer never blocks and a full ring
+/// refuses the caller (the entry stays caller-owned, as in the C sidecar).
+struct SlotRing {
+    slots: Vec<Slot>,
+    head: usize,
+    len: usize,
+}
+
+impl SlotRing {
+    fn new(capacity: usize) -> Self {
+        Self {
+            slots: vec![Slot::default(); capacity],
+            head: 0,
+            len: 0,
+        }
+    }
+
+    fn push(&mut self, slot: Slot) -> bool {
+        if self.len == self.slots.len() {
+            return false;
+        }
+        let index = (self.head + self.len) % self.slots.len();
+        self.slots[index] = slot;
+        self.len += 1;
+        true
+    }
+
+    fn pop(&mut self) -> Option<Slot> {
+        if self.len == 0 {
+            return None;
+        }
+        let slot = self.slots[self.head];
+        self.head = (self.head + 1) % self.slots.len();
+        self.len -= 1;
+        Some(slot)
+    }
+}
+
+/// W6.10 shadow evidence: one epoch of QG schedule releases and the accepted
+/// entries' immediate applies, plus the retained record window.
+struct ShadowEvidence {
+    stats: ShadowStats,
+    records: [ShadowRecord; SHADOW_RECORD_CAP],
+    start: usize,
+    count: usize,
+    added: [u64; SHADOW_RES],
+    added_pos: usize,
+    added_n: usize,
+    budget_ns: u64,
+}
+
+impl ShadowEvidence {
+    fn new(budget_ns: u64) -> Self {
+        Self {
+            stats: ShadowStats::default(),
+            records: [ShadowRecord::default(); SHADOW_RECORD_CAP],
+            start: 0,
+            count: 0,
+            added: [0; SHADOW_RES],
+            added_pos: 0,
+            added_n: 0,
+            budget_ns,
+        }
+    }
+
+    fn enter_epoch(&mut self) {
+        let epoch = self.stats.epoch + 1;
+        let budget_ns = self.budget_ns;
+        *self = Self::new(budget_ns);
+        self.stats.epoch = epoch;
+        self.stats.active = 1;
+        self.stats.schedule_mode = ArcMode::QG as u32;
+    }
+
+    fn mark_inactive(&mut self) {
+        self.stats.active = 0;
+        self.stats.scheduled_backlog = 0;
+    }
+
+    fn note_immediate(&mut self, schedule: &Schedule, now_ns: u64) {
+        self.stats.immediate_applies += 1;
+        self.stats.last_immediate_apply_ns = now_ns;
+        self.stats.scheduled_backlog += 1;
+
+        let index = if self.count < SHADOW_RECORD_CAP {
+            let index = (self.start + self.count) % SHADOW_RECORD_CAP;
+            self.count += 1;
+            index
+        } else {
+            let index = self.start;
+            self.start = (self.start + 1) % SHADOW_RECORD_CAP;
+            self.stats.record_dropped += 1;
+            index
+        };
+        self.records[index] = ShadowRecord {
+            block_n: schedule.block_n,
+            seq: schedule.seq,
+            s_n: schedule.s_n,
+            a_n: schedule.a_n,
+            t_n: schedule.t_n,
+            len: schedule.len,
+            immediate_applied: 1,
+            ..ShadowRecord::default()
+        };
+        self.stats.record_total += 1;
+        self.stats.record_count = self.count as u32;
+    }
+
+    fn note_release(&mut self, release: &Release, now_ns: u64) {
+        self.stats.schedule_releases += 1;
+        self.stats.schedule_samples += 1;
+        self.stats.last_schedule_release_ns = now_ns;
+        self.stats.scheduled_backlog = self.stats.scheduled_backlog.saturating_sub(1);
+
+        let added = now_ns.saturating_sub(release.a_n);
+        if self.added_n < SHADOW_RES {
+            self.added[self.added_n] = added;
+            self.added_n += 1;
+        } else {
+            self.added[self.added_pos] = added;
+            self.added_pos = (self.added_pos + 1) % SHADOW_RES;
+        }
+
+        for offset in 0..self.count {
+            let index = (self.start + offset) % SHADOW_RECORD_CAP;
+            if self.records[index].block_n == release.block_n {
+                self.records[index].release_ns = now_ns;
+                self.records[index].released = 1;
+                break;
+            }
+        }
+
+        if self.budget_ns > 0 {
+            let p99 = percentile(&self.added, self.added_n, 0.99);
+            if p99 > self.budget_ns as f64 {
+                self.stats.budget_alerts += 1;
+            }
+        }
+    }
+
+    fn snapshot(&self, active: bool) -> ShadowStats {
+        let mut stats = self.stats;
+        stats.active = u32::from(active);
+        stats.record_count = self.count as u32;
+        stats.added_p50_ns = percentile(&self.added, self.added_n, 0.50);
+        stats.added_p95_ns = percentile(&self.added, self.added_n, 0.95);
+        stats.added_p99_ns = percentile(&self.added, self.added_n, 0.99);
+        stats
+    }
+
+    /// Copy the newest `out.len()` records, oldest first (C copy rule).
+    fn copy_records(&self, out: &mut [ShadowRecord]) -> usize {
+        let count = self.count.min(out.len());
+        let skip = self.count - count;
+        for (offset, record) in out.iter_mut().take(count).enumerate() {
+            *record = self.records[(self.start + skip + offset) % SHADOW_RECORD_CAP];
+        }
+        count
+    }
+}
+
 pub struct Sidecar {
     pacer: Pacer,
-    mode: SidecarMode,
+    requested_mode: SidecarMode,
+    applied_mode: SidecarMode,
+    entry_max: usize,
+    applied: u64,
+    pending: Option<Slot>,
+    ring: SlotRing,
+    counters: Counters,
+    shadow: ShadowEvidence,
 }
 
 impl Sidecar {
-    pub fn new(params: ArcParams, capacity: usize, entry_max: usize) -> Result<Self, &'static str> {
-        Ok(Self {
-            pacer: Pacer::new(params, capacity, entry_max)?,
-            mode: SidecarMode::Shadow,
-        })
+    pub fn start(
+        params: ArcParams,
+        config: SidecarConfig,
+        mode: SidecarMode,
+    ) -> Result<Self, &'static str> {
+        // The C ABI rejects a zero entry_max and a non-power-of-two
+        // capacity; the sidecar clamps oversized entries to its slot.
+        if config.entry_max == 0 {
+            return Err("entry_max must be positive");
+        }
+        let entry_max = config.entry_max.min(SLOT_BYTES);
+        let capacity = config.capacity;
+        let pacer = Pacer::with_batch(params, capacity, entry_max, config.batch_max)?;
+        let mut sidecar = Self {
+            pacer,
+            requested_mode: mode,
+            applied_mode: mode,
+            entry_max,
+            applied: 0,
+            pending: None,
+            ring: SlotRing::new(capacity),
+            counters: Counters::default(),
+            shadow: ShadowEvidence::new(config.budget_ns),
+        };
+        sidecar.pacer.set_mode(pacer_mode(mode));
+        if mode == SidecarMode::Shadow {
+            sidecar.shadow.enter_epoch();
+        }
+        Ok(sidecar)
     }
 
+    /// Desired mode; a flip lands on the next `pump_once` (C parity).
     pub fn mode(&self) -> SidecarMode {
-        self.mode
+        self.requested_mode
+    }
+
+    pub fn applied_mode(&self) -> SidecarMode {
+        self.applied_mode
     }
 
     pub fn set_mode(&mut self, mode: SidecarMode) {
-        self.mode = mode;
-        self.pacer.set_mode(match mode {
-            SidecarMode::Killed => ArcMode::Immediate,
-            SidecarMode::Shadow | SidecarMode::Live => ArcMode::QG,
-        });
+        self.requested_mode = mode;
     }
 
-    pub fn submit(
-        &mut self,
-        entry: &[u8],
-        s_n: u64,
-        a_n: u64,
-        now_ns: u64,
-        apply: &mut impl FnMut(&[u8], u64),
-    ) -> Result<Schedule, &'static str> {
-        let schedule = self.pacer.submit(entry, s_n, a_n)?;
-        match self.mode {
-            SidecarMode::Shadow => {
-                self.pacer
-                    .apply_immediate(schedule.block_n, now_ns, apply)?;
-            }
-            SidecarMode::Killed => {
-                self.pacer.apply_due(now_ns, apply)?;
-            }
-            SidecarMode::Live => {}
+    /// Queue one entry. `Full` is caller backpressure (the entry is not
+    /// retained); `Invalid` is a rejected length. The pump applies it.
+    pub fn submit(&mut self, entry: &[u8], producer_ts: u64) -> Result<(), SubmitError> {
+        if entry.len() > self.entry_max || entry.len() > SLOT_BYTES {
+            self.counters.invalid += 1;
+            return Err(SubmitError::Invalid);
         }
-        Ok(schedule)
+        let mut slot = Slot {
+            producer_ts,
+            len: entry.len(),
+            ..Slot::default()
+        };
+        slot.bytes[..entry.len()].copy_from_slice(entry);
+        if !self.ring.push(slot) {
+            self.counters.caller_refused += 1;
+            return Err(SubmitError::Full);
+        }
+        self.counters.accepted += 1;
+        Ok(())
     }
 
-    pub fn poll(
+    /// One poll iteration: apply a requested flip, drain the ring into the
+    /// pacer (retaining a refused entry), then drain due releases to apply.
+    /// Returns the number of entries accepted plus releases applied.
+    pub fn pump_once(
         &mut self,
         now_ns: u64,
         apply: &mut impl FnMut(&[u8], u64),
     ) -> Result<usize, &'static str> {
-        if self.mode == SidecarMode::Shadow {
-            self.pacer.apply_due(now_ns, &mut |_bytes, _now| {})
-        } else {
-            self.pacer.apply_due(now_ns, apply)
+        self.apply_transition(now_ns, apply)?;
+        let submitted = self.ingest(now_ns, apply)?;
+        let mut total = submitted + self.release_due(now_ns, apply)?;
+        if self.applied_mode == SidecarMode::Killed {
+            loop {
+                let released = self.release_due(now_ns, apply)?;
+                if released == 0 {
+                    break;
+                }
+                total += released;
+            }
         }
+        Ok(total)
     }
 
-    pub fn stats(&self) -> crate::scheduler::SchedulerStats {
+    pub fn stats(&self) -> SchedulerStats {
         self.pacer.stats()
+    }
+
+    pub fn applied(&self) -> u64 {
+        self.applied
+    }
+
+    pub fn counters(&self) -> Counters {
+        self.counters
+    }
+
+    pub fn shadow_stats(&self) -> ShadowStats {
+        self.shadow
+            .snapshot(self.applied_mode == SidecarMode::Shadow)
+    }
+
+    pub fn shadow_records(&self, out: &mut [ShadowRecord]) -> usize {
+        self.shadow.copy_records(out)
+    }
+
+    fn apply_transition(
+        &mut self,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<(), &'static str> {
+        let want = self.requested_mode;
+        if want == self.applied_mode {
+            return Ok(());
+        }
+        match (self.applied_mode, want) {
+            // Leaving shadow: every queued entry was applied immediately, so
+            // the schedule is evidence only; drop it without applying.
+            (SidecarMode::Shadow, _) => {
+                self.pacer.discard_all();
+                self.shadow.mark_inactive();
+            }
+            // The kill path re-keys first so it preserves submit order.
+            (SidecarMode::Live, SidecarMode::Killed) => self.pacer.flush_ready(now_ns),
+            // Leaving live or killed: deliver the accepted backlog first.
+            _ => self.drain_all(now_ns, apply)?,
+        }
+        self.pacer.set_mode(pacer_mode(want));
+        if want == SidecarMode::Shadow {
+            self.shadow.enter_epoch();
+        }
+        self.applied_mode = want;
+        Ok(())
+    }
+
+    fn ingest(
+        &mut self,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<usize, &'static str> {
+        let mut accepted = 0;
+        if let Some(slot) = self.pending.take() {
+            if !self.ingest_one(&slot, now_ns, apply)? {
+                self.pending = Some(slot);
+                return Ok(0);
+            }
+            accepted += 1;
+        }
+        while let Some(slot) = self.ring.pop() {
+            if !self.ingest_one(&slot, now_ns, apply)? {
+                self.pending = Some(slot);
+                break;
+            }
+            accepted += 1;
+        }
+        Ok(accepted)
+    }
+
+    /// Return false when the pacer is full and the entry must be retained.
+    fn ingest_one(
+        &mut self,
+        slot: &Slot,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<bool, &'static str> {
+        if self.pacer.free_slots() == 0 {
+            return Ok(false);
+        }
+        let schedule = match self
+            .pacer
+            .submit(&slot.bytes[..slot.len], slot.producer_ts, now_ns)
+        {
+            Ok(schedule) => schedule,
+            Err(_) => {
+                // The ring already accepted the entry, so this is an engine
+                // drop, not caller backpressure.
+                self.counters.engine += 1;
+                return Ok(true);
+            }
+        };
+        if self.applied_mode == SidecarMode::Shadow {
+            self.pacer
+                .apply_immediate(schedule.block_n, &mut |bytes| apply(bytes, now_ns))?;
+            self.applied += 1;
+            self.shadow.note_immediate(&schedule, now_ns);
+        }
+        Ok(true)
+    }
+
+    fn release_due(
+        &mut self,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<usize, &'static str> {
+        let Self {
+            pacer,
+            applied_mode,
+            applied,
+            shadow,
+            ..
+        } = self;
+        let shadow_mode = *applied_mode == SidecarMode::Shadow;
+        pacer.apply_due(now_ns, &mut |bytes, release, release_ts| {
+            if shadow_mode {
+                shadow.note_release(release, release_ts);
+            } else {
+                apply(bytes, release_ts);
+                *applied += 1;
+            }
+        })
+    }
+
+    /// Deliver every accepted entry before a semantics change: live/killed
+    /// releases flush first, then drain in batches until empty.
+    fn drain_all(
+        &mut self,
+        now_ns: u64,
+        apply: &mut impl FnMut(&[u8], u64),
+    ) -> Result<(), &'static str> {
+        self.pacer.flush_ready(now_ns);
+        loop {
+            let released = self.release_due(now_ns, apply)?;
+            if released == 0 {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmitError {
+    Full,
+    Invalid,
+}
+
+fn pacer_mode(mode: SidecarMode) -> ArcMode {
+    match mode {
+        SidecarMode::Killed => ArcMode::Immediate,
+        SidecarMode::Shadow | SidecarMode::Live => ArcMode::QG,
     }
 }
 
@@ -84,60 +525,249 @@ mod tests {
     use super::*;
 
     #[test]
-    fn live_applies_on_schedule() {
-        let mut sidecar = Sidecar::new(ArcParams::default(), 8, 16).unwrap();
-        sidecar.set_mode(SidecarMode::Live);
+    fn shadow_cap_matches_the_public_abi() {
+        assert_eq!(SHADOW_RECORD_CAP as u32, crate::ffi::ARC_SHADOW_RECORD_CAP);
+    }
+
+    fn config(capacity: usize, batch_max: usize) -> SidecarConfig {
+        SidecarConfig {
+            capacity,
+            entry_max: 64,
+            batch_max,
+            budget_ns: 0,
+        }
+    }
+
+    fn start(mode: SidecarMode, capacity: usize, batch_max: usize) -> Sidecar {
+        Sidecar::start(ArcParams::default(), config(capacity, batch_max), mode).unwrap()
+    }
+
+    #[test]
+    fn killed_applies_at_the_flip_pump() {
+        let mut sidecar = start(SidecarMode::Killed, 16, 8);
+        for index in 0..10u8 {
+            sidecar.submit(&[index; 64], 1_000).unwrap();
+        }
         let mut applied = 0;
-        sidecar
-            .submit(b"a", 0, 50_000_000, 50_000_000, &mut |_, _| applied += 1)
-            .unwrap();
+        assert!(sidecar.pump_once(1_000, &mut |_, _| applied += 1).unwrap() >= 10);
+        assert_eq!(applied, 10);
+        assert_eq!(sidecar.applied(), 10);
+        assert_eq!(sidecar.stats().releases, 10);
+        assert_eq!(sidecar.mode(), SidecarMode::Killed);
+    }
+
+    #[test]
+    fn live_applies_on_schedule() {
+        let mut sidecar = start(SidecarMode::Live, 8, 8);
+        sidecar.submit(b"a", 0).unwrap();
+        let mut applied = 0;
+        assert_eq!(
+            sidecar
+                .pump_once(30_000_000, &mut |_, _| applied += 1)
+                .unwrap(),
+            1
+        );
         assert_eq!(applied, 0);
         assert_eq!(
-            sidecar.poll(20_000_000, &mut |_, _| applied += 1).unwrap(),
-            0
-        );
-        assert_eq!(
-            sidecar.poll(60_000_000, &mut |_, _| applied += 1).unwrap(),
+            sidecar
+                .pump_once(40_000_000, &mut |_, _| applied += 1)
+                .unwrap(),
             1
         );
         assert_eq!(applied, 1);
-    }
-
-    #[test]
-    fn shadow_applies_once_immediately() {
-        let mut sidecar = Sidecar::new(ArcParams::default(), 8, 16).unwrap();
-        let mut applied = Vec::new();
-        sidecar
-            .submit(b"a", 0, 0, 5, &mut |bytes, now| {
-                applied.push((bytes.to_vec(), now))
-            })
-            .unwrap();
-        assert_eq!(applied, vec![(b"a".to_vec(), 5)]);
-        let released = sidecar.poll(100_000_000, &mut |_, _| {
-            panic!("shadow poll must not apply")
-        });
-        assert_eq!(released.unwrap(), 1);
-        assert_eq!(applied.len(), 1);
         assert_eq!(sidecar.stats().releases, 1);
+        assert_eq!(sidecar.stats().added_p99_ns, 10_000_000.0);
     }
 
     #[test]
-    fn killed_drains_backlog_and_new_entry() {
-        let mut sidecar = Sidecar::new(ArcParams::default(), 8, 16).unwrap();
-        sidecar.set_mode(SidecarMode::Live);
-        let mut applied = Vec::new();
+    fn shadow_applies_once_immediately_and_records_the_schedule() {
+        let mut sidecar = start(SidecarMode::Shadow, 8, 8);
+        let stats = sidecar.shadow_stats();
+        assert_eq!((stats.epoch, stats.active, stats.schedule_mode), (1, 1, 2));
+
+        sidecar.submit(b"a", 0).unwrap();
+        let mut applied = 0;
         sidecar
-            .submit(b"old", 0, 0, 0, &mut |bytes, _| {
-                applied.push(bytes.to_vec())
-            })
+            .pump_once(1_000_000, &mut |_, _| applied += 1)
             .unwrap();
+        assert_eq!(applied, 1);
+        let stats = sidecar.shadow_stats();
+        assert_eq!(stats.immediate_applies, 1);
+        assert_eq!(stats.scheduled_backlog, 1);
+        assert_eq!(stats.record_count, 1);
+        let mut records = [ShadowRecord::default(); 1];
+        assert_eq!(sidecar.shadow_records(&mut records), 1);
+        assert_eq!(records[0].block_n, 0);
+        assert_eq!(records[0].seq, 0);
+        assert_eq!(records[0].released, 0);
+        assert_eq!(records[0].immediate_applied, 1);
+
+        sidecar
+            .pump_once(10_000_000, &mut |_, _| panic!("shadow poll must not apply"))
+            .unwrap();
+        let stats = sidecar.shadow_stats();
+        assert_eq!(stats.schedule_releases, 1);
+        assert_eq!(stats.scheduled_backlog, 0);
+        assert_eq!(sidecar.applied(), 1);
+        assert_eq!(sidecar.shadow_records(&mut records), 1);
+        assert_eq!(records[0].released, 1);
+        assert_eq!(records[0].release_ns, 10_000_000);
+    }
+
+    #[test]
+    fn mode_flip_lands_on_the_next_pump() {
+        let mut sidecar = start(SidecarMode::Live, 8, 8);
+        sidecar.submit(b"held", 1_000_000_000).unwrap();
+        assert_eq!(
+            sidecar
+                .pump_once(0, &mut |_, _| panic!("held by QG"))
+                .unwrap(),
+            1
+        );
+        assert_eq!(sidecar.applied(), 0);
         sidecar.set_mode(SidecarMode::Killed);
+        assert_eq!(sidecar.mode(), SidecarMode::Killed);
+        let mut applied = 0;
+        sidecar.pump_once(0, &mut |_, _| applied += 1).unwrap();
+        assert_eq!(applied, 1);
+        assert_eq!(sidecar.applied(), 1);
+
+        sidecar.set_mode(SidecarMode::Shadow);
+        sidecar.pump_once(0, &mut |_, _| {}).unwrap();
+        assert_eq!(sidecar.shadow_stats().epoch, 1);
+        sidecar.submit(b"next", 0).unwrap();
+        sidecar.pump_once(0, &mut |_, _| applied += 1).unwrap();
+        assert_eq!(applied, 2);
+        assert_eq!(sidecar.shadow_stats().immediate_applies, 1);
+    }
+
+    #[test]
+    fn shadow_to_live_discards_the_schedule_without_double_apply() {
+        let mut sidecar = start(SidecarMode::Shadow, 8, 8);
+        for index in 0..2u64 {
+            sidecar.submit(b"x", 1_000_000_000 + index).unwrap();
+        }
+        let mut applied = 0;
+        sidecar.pump_once(0, &mut |_, _| applied += 1).unwrap();
+        assert_eq!(applied, 2);
+        assert_eq!(sidecar.applied(), 2);
+        assert_eq!(sidecar.stats().heap_depth, 2);
+
+        sidecar.set_mode(SidecarMode::Live);
         sidecar
-            .submit(b"new", 0, 1, 1, &mut |bytes, _| {
-                applied.push(bytes.to_vec())
-            })
+            .pump_once(0, &mut |_, _| panic!("a discarded schedule must not apply"))
             .unwrap();
-        assert_eq!(applied, vec![b"old".to_vec(), b"new".to_vec()]);
-        assert_eq!(sidecar.stats().releases, 2);
+        assert_eq!(sidecar.applied(), 2);
+        assert_eq!(sidecar.stats().heap_depth, 0);
+        let stats = sidecar.shadow_stats();
+        assert_eq!(stats.active, 0);
+        assert_eq!(stats.epoch, 1);
+        assert_eq!(stats.scheduled_backlog, 0);
+        assert_eq!(stats.record_count, 2);
+    }
+
+    #[test]
+    fn live_to_shadow_flushes_the_accepted_backlog() {
+        let mut sidecar = start(SidecarMode::Live, 8, 8);
+        sidecar.submit(b"queued", 1_000_000_000).unwrap();
+        sidecar.pump_once(0, &mut |_, _| {}).unwrap();
+        assert_eq!(sidecar.stats().heap_depth, 1);
+
+        sidecar.set_mode(SidecarMode::Shadow);
+        let mut applied = 0;
+        sidecar.pump_once(0, &mut |_, _| applied += 1).unwrap();
+        assert_eq!(applied, 1);
+        assert_eq!(sidecar.applied(), 1);
+        assert_eq!(sidecar.stats().heap_depth, 0);
+        let stats = sidecar.shadow_stats();
+        assert_eq!((stats.epoch, stats.active), (1, 1));
+        assert_eq!(stats.immediate_applies, 0);
+        assert_eq!(stats.record_count, 0);
+    }
+
+    #[test]
+    fn record_ring_retains_the_newest_cap() {
+        let mut sidecar = Sidecar::start(
+            ArcParams::default(),
+            SidecarConfig {
+                capacity: 512,
+                entry_max: 64,
+                batch_max: 128,
+                budget_ns: 0,
+            },
+            SidecarMode::Shadow,
+        )
+        .unwrap();
+        for index in 0..300u64 {
+            sidecar.submit(b"x", 1_000_000_000 + index).unwrap();
+        }
+        sidecar.pump_once(0, &mut |_, _| {}).unwrap();
+        let stats = sidecar.shadow_stats();
+        assert_eq!(stats.record_total, 300);
+        assert_eq!(stats.record_count, SHADOW_RECORD_CAP as u32);
+        assert_eq!(stats.record_dropped, 44);
+
+        let mut records = [ShadowRecord::default(); SHADOW_RECORD_CAP];
+        assert_eq!(sidecar.shadow_records(&mut records), SHADOW_RECORD_CAP);
+        assert_eq!(records[0].block_n, 44);
+        assert_eq!(records[SHADOW_RECORD_CAP - 1].block_n, 299);
+        for index in 1..SHADOW_RECORD_CAP {
+            assert_eq!(records[index].block_n, records[index - 1].block_n + 1);
+            assert_eq!(records[index].seq, records[index - 1].seq + 1);
+        }
+    }
+
+    #[test]
+    fn saturation_retains_the_refused_entry() {
+        let mut sidecar = start(SidecarMode::Live, 2, 1);
+        sidecar.submit(b"a", 1_000_000).unwrap();
+        sidecar.submit(b"b", 1_000_000).unwrap();
+        assert_eq!(sidecar.submit(b"c", 1_000_000), Err(SubmitError::Full));
+        assert_eq!(sidecar.counters().caller_refused, 1);
+
+        sidecar.pump_once(10_000_000, &mut |_, _| {}).unwrap();
+        assert_eq!(sidecar.stats().heap_depth, 2);
+
+        sidecar.submit(b"d", 2_000_000).unwrap();
+        sidecar.submit(b"e", 2_000_000).unwrap();
+        sidecar.pump_once(10_000_000, &mut |_, _| {}).unwrap();
+        assert_eq!(sidecar.applied(), 0);
+        assert_eq!(sidecar.stats().heap_depth, 2);
+
+        let mut applied = 0;
+        for _ in 0..4 {
+            sidecar
+                .pump_once(100_000_000, &mut |_, _| applied += 1)
+                .unwrap();
+        }
+        assert_eq!(applied, 4);
+        assert_eq!(sidecar.applied(), 4);
+        assert_eq!(sidecar.stats().heap_depth, 0);
+    }
+
+    #[test]
+    fn shadow_budget_alerts_on_added_delay() {
+        let mut sidecar = Sidecar::start(
+            ArcParams::default(),
+            SidecarConfig {
+                capacity: 8,
+                entry_max: 64,
+                batch_max: 8,
+                budget_ns: 1,
+            },
+            SidecarMode::Shadow,
+        )
+        .unwrap();
+        sidecar.submit(b"a", 0).unwrap();
+        sidecar.pump_once(0, &mut |_, _| {}).unwrap();
+        sidecar.pump_once(20_000_000, &mut |_, _| {}).unwrap();
+        assert_eq!(sidecar.shadow_stats().budget_alerts, 1);
+    }
+
+    #[test]
+    fn invalid_length_is_a_caller_error() {
+        let mut sidecar = start(SidecarMode::Live, 8, 8);
+        assert_eq!(sidecar.submit(&[0u8; 65], 0), Err(SubmitError::Invalid));
+        assert_eq!(sidecar.counters().invalid, 1);
     }
 }

@@ -2147,11 +2147,15 @@ observations and 6 type sizes. `make rust-arc` passes fmt/clippy/tests, and
 `scripts/check_arc_symbols.py` (wired into `make test`) pins the built
 `libsdf_arc.a` to the 20 declared functions plus a documented 10-symbol
 internal allowlist, failing on a dropped translation unit or a stray `arc_*`
-export. The C pacer remains the default. The definition swap is gated on the
-Rust sidecar slice, not only symbol work: `arc_sidecar_main.c` dereferences
-pacer internals (`last_release`, `last_sched`, `heap_n`), so a pacer-only swap
-cannot link. Sidecar production parity, the swap itself, and the installed
-consumer matrix are still pending.
+export. The C pacer remains the default. The Rust sidecar now mirrors the C
+pump: one-pump mode flips, shadow/live/killed application, pending-slot
+retention under saturation, the shadow epoch and 256-record window with
+statistics, and preallocated fixed-slot storage (the submit/apply path no
+longer allocates); 37 crate tests pass. The definition swap is still gated on
+the remaining sidecar surface — the Prometheus renderer, the POSIX endpoint,
+the thread-safe singleton, and the FFI exports for all 20 symbols. Sidecar
+production parity, the swap itself, and the installed consumer matrix are
+still pending.
 
 **Objective:** port the corrected ARC pacer to Rust while preserving ordering,
 deadline, callback, shadow, deployment, and rollback semantics behind the

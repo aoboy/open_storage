@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# W6.18 first slice — Rust ARC offset-estimator quality gate.
+# W6.18 — Rust ARC quality gate (estimator, queue, sidecar, ABI seam, layout).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,8 +24,8 @@ if [[ ! -f "$GEN" ]]; then
 fi
 python3 "$ROOT/scripts/check_rust_seam.py" "$ROOT/include/sdf/arc.h" "$GEN"
 
-# The staticlib is the future opt-in CMake swap artifact; the C pacer's
-# public symbols stay C-owned (the crate only declares them).
+# The staticlib is the opt-in CMake swap artifact; the public arc_*
+# symbols stay C-owned until the definition swap lands.
 if [[ ! -f "$CRATE/target/debug/libsdf_arc.a" ]]; then
     echo "test_rust_arc: staticlib missing after cargo build" >&2
     exit 1
@@ -52,4 +52,4 @@ else
     echo "test_rust_arc: no C compiler; skipping the C/Rust layout gate" >&2
 fi
 
-echo "test_rust_arc: OK (estimator + queue + drain + stats + slab/callback + sidecar + 20-function ABI seam + layout + staticlib)"
+echo "test_rust_arc: OK (estimator + queue + drain + stats + slab/callback + fixed-slot storage + sidecar pump/mode/shadow records + 20-function ABI seam + layout + staticlib)"

@@ -79,6 +79,23 @@ impl ReleaseQueue {
         self.heap.clear();
     }
 
+    /// Pop every queued release without allocating.
+    pub fn drain(&mut self) -> impl Iterator<Item = Release> + '_ {
+        std::iter::from_fn(move || self.pop())
+    }
+
+    /// Re-key every queued release for immediate delivery (the kill path
+    /// preserves submit order because `T_n` ties resolve on `seq`).
+    pub fn flush_ready(&mut self, now_ns: u64) {
+        let mut items = std::mem::take(&mut self.heap).into_vec();
+        for release in &mut items {
+            release.t_n = now_ns;
+            release.t_deadline = now_ns;
+            release.parked = false;
+        }
+        self.heap = BinaryHeap::from(items);
+    }
+
     pub fn min_predecessor_t_n(&self, block_n: u64) -> Option<u64> {
         self.heap
             .iter()
@@ -163,5 +180,16 @@ mod tests {
             }
             previous = Some((item.t_n, item.seq));
         }
+    }
+
+    #[test]
+    fn flush_ready_releases_in_submit_order() {
+        let mut queue = ReleaseQueue::new(4);
+        queue.push(release(20, 0, 2)).unwrap();
+        queue.push(release(30, 1, 0)).unwrap();
+        queue.push(release(40, 2, 1)).unwrap();
+        queue.flush_ready(5);
+        let order: Vec<u64> = queue.drain().map(|item| item.block_n).collect();
+        assert_eq!(order, [2, 0, 1]);
     }
 }

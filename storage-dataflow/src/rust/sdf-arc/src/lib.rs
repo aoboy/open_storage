@@ -1,9 +1,12 @@
-//! ARC offset estimator (W6.18 first slice).
+//! ARC offset estimator and pacer slices (W6.18).
 //!
-//! This mirrors the Algorithm-1 update and Algorithm-2 E hysteresis from the
-//! C pacer. It is not yet wired into the public ABI; the C pacer remains the
-//! default and owns heap/order/callback behavior until the remaining W6.18
-//! slices land.
+//! `OffsetEstimator` mirrors Algorithm 1/2, `Pacer`/`Scheduler` mirror the
+//! release queue and QG drain over preallocated slot storage, and `Sidecar`
+//! mirrors the C sidecar's pump, one-pump mode flips, pending-slot retention,
+//! and W6.10 shadow epoch/record/statistics semantics. The Rust arm is not yet
+//! exported through the public ABI; the C pacer remains the default and the
+//! C sidecar remains the production implementation until the FFI, renderer,
+//! and endpoint slices land.
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +17,19 @@ pub mod scheduler;
 pub mod sidecar;
 
 pub(crate) const ARC_SANE_NS: u64 = 10_000_000_000;
+
+/// Nearest-rank percentile over the first `n` samples (the C
+/// `arc_res_pctl` rule, including its `+ 0.5` index rounding).
+pub(crate) fn percentile(samples: &[u64; 256], n: usize, p: f64) -> f64 {
+    if n == 0 {
+        return 0.0;
+    }
+    let mut copy = *samples;
+    let take = n.min(samples.len());
+    copy[..take].sort_unstable();
+    let index = (((take - 1) as f64) * p + 0.5) as usize;
+    copy[index.min(take - 1)] as f64
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ArcMode {
@@ -76,11 +92,13 @@ impl ArcParams {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Schedule {
     pub block_n: u64,
+    pub seq: u64,
     pub s_n: u64,
     pub a_n: u64,
     pub d: f64,
     pub e: f64,
     pub t_n: u64,
+    pub len: u32,
 }
 
 pub struct OffsetEstimator {
@@ -133,6 +151,8 @@ impl OffsetEstimator {
         if p.mode == ArcMode::Immediate {
             return Schedule {
                 block_n,
+                seq: 0,
+                len: u32::try_from(len).unwrap_or(u32::MAX),
                 s_n,
                 a_n,
                 d: self.d,
@@ -143,6 +163,8 @@ impl OffsetEstimator {
         if len < p.min_smooth_bytes {
             return Schedule {
                 block_n,
+                seq: 0,
+                len: u32::try_from(len).unwrap_or(u32::MAX),
                 s_n,
                 a_n,
                 d: self.d,
@@ -154,6 +176,8 @@ impl OffsetEstimator {
             self.s_n_rejects += 1;
             return Schedule {
                 block_n,
+                seq: 0,
+                len: u32::try_from(len).unwrap_or(u32::MAX),
                 s_n,
                 a_n,
                 d: self.d,
@@ -199,6 +223,8 @@ impl OffsetEstimator {
         let t_n = a_n.max(projected.max(0.0) as u64);
         Schedule {
             block_n,
+            seq: 0,
+            len: u32::try_from(len).unwrap_or(u32::MAX),
             s_n,
             a_n,
             d: self.d,

@@ -5,7 +5,7 @@
 //! `drain` returns the releases that a future FFI adapter would apply.
 
 use crate::heap::{Release, ReleaseQueue};
-use crate::{ArcMode, ArcParams, OffsetEstimator, Schedule};
+use crate::{percentile, ArcMode, ArcParams, OffsetEstimator, Schedule};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SchedulerStats {
@@ -36,16 +36,6 @@ pub struct Scheduler {
     last_release_ts: u64,
     last_release_s_ns: u64,
     have_last_release: bool,
-}
-
-fn percentile(samples: &[u64; 256], n: usize, p: f64) -> f64 {
-    if n == 0 {
-        return 0.0;
-    }
-    let mut copy = *samples;
-    copy[..n].sort_unstable();
-    let index = (((n - 1) as f64) * p + 0.5) as usize;
-    copy[index.min(n - 1)] as f64
 }
 
 impl Scheduler {
@@ -116,7 +106,8 @@ impl Scheduler {
     }
 
     pub fn submit(&mut self, s_n: u64, a_n: u64, len: usize) -> Result<Schedule, &'static str> {
-        let schedule = self.estimator.on_arrival(s_n, a_n, len);
+        let mut schedule = self.estimator.on_arrival(s_n, a_n, len);
+        schedule.seq = self.next_seq;
         self.queue.push(Release {
             t_n: schedule.t_n,
             t_deadline: schedule.t_n.saturating_add(self.params.g_ns),
@@ -139,7 +130,8 @@ impl Scheduler {
         len: usize,
         slot: u32,
     ) -> Result<Schedule, &'static str> {
-        let schedule = self.estimator.on_arrival(s_n, a_n, len);
+        let mut schedule = self.estimator.on_arrival(s_n, a_n, len);
+        schedule.seq = self.next_seq;
         self.queue.push(Release {
             t_n: schedule.t_n,
             t_deadline: schedule.t_n.saturating_add(self.params.g_ns),
@@ -160,8 +152,17 @@ impl Scheduler {
         self.queue.push(release)
     }
 
-    fn drain_inner(&mut self, now_ns: u64, out: &mut Vec<Release>) -> Result<(), &'static str> {
-        while let Some(t_n) = self.queue.peek_t_n() {
+    fn drain_inner(
+        &mut self,
+        now_ns: u64,
+        max: usize,
+        out: &mut impl FnMut(Release),
+    ) -> Result<usize, &'static str> {
+        let mut released = 0usize;
+        while released < max {
+            let Some(t_n) = self.queue.peek_t_n() else {
+                break;
+            };
             if self.mode != ArcMode::Immediate && t_n > now_ns {
                 break;
             }
@@ -197,15 +198,44 @@ impl Scheduler {
             self.order_initialized = true;
             self.stats.releases += 1;
             self.note_release(&release, now_ns);
-            out.push(release);
+            out(release);
+            released += 1;
             let _ = self.queue.wake_successor(released_n + 1, now_ns);
         }
-        Ok(())
+        Ok(released)
     }
 
+    /// Drain up to `max` due releases through a callback (no allocation).
+    pub fn drain_with(
+        &mut self,
+        now_ns: u64,
+        max: usize,
+        out: &mut impl FnMut(Release),
+    ) -> Result<usize, &'static str> {
+        self.drain_inner(now_ns, max, out)
+    }
+
+    /// Re-key every queued release for immediate delivery (live -> killed).
+    pub fn flush_ready(&mut self, now_ns: u64) {
+        self.queue.flush_ready(now_ns);
+    }
+
+    /// Drop the queued schedule without applying it (leaving shadow) and
+    /// treat the discarded blocks as released for QG ordering.
+    pub fn discard_with(&mut self, out: &mut impl FnMut(Release)) {
+        for release in self.queue.drain() {
+            out(release);
+        }
+        if self.next_seq > 0 {
+            self.last_released_n = self.next_seq - 1;
+            self.order_initialized = true;
+        }
+    }
+
+    #[cfg(test)]
     pub fn drain(&mut self, now_ns: u64) -> Result<Vec<Release>, &'static str> {
         let mut out = Vec::new();
-        self.drain_inner(now_ns, &mut out)?;
+        self.drain_inner(now_ns, usize::MAX, &mut |release| out.push(release))?;
         Ok(out)
     }
 }
@@ -326,5 +356,43 @@ mod tests {
         let schedule = scheduler.submit(0, 50_000_000, 64).unwrap();
         assert_eq!(schedule.block_n, 0);
         assert_eq!(scheduler.drain(60_000_000).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn submit_assigns_seq_and_batch_bounds_drain() {
+        let mut scheduler = Scheduler::new(ArcParams::default(), 8).unwrap();
+        let first = scheduler.submit(0, 0, 64).unwrap();
+        let second = scheduler.submit(0, 1, 64).unwrap();
+        assert_eq!((first.seq, second.seq), (0, 1));
+        let mut released = 0;
+        scheduler
+            .drain_with(1_000_000_000, 1, &mut |_| released += 1)
+            .unwrap();
+        assert_eq!(released, 1);
+        scheduler
+            .drain_with(1_000_000_000, 8, &mut |_| released += 1)
+            .unwrap();
+        assert_eq!(released, 2);
+    }
+
+    #[test]
+    fn discard_drops_schedule_but_marks_blocks_released() {
+        let mut scheduler = Scheduler::new(ArcParams::default(), 8).unwrap();
+        scheduler.submit(0, 0, 64).unwrap();
+        scheduler.submit(0, 1, 64).unwrap();
+        let mut discarded = Vec::new();
+        scheduler.discard_with(&mut |release| discarded.push(release.block_n));
+        assert_eq!(discarded, [0, 1]);
+        assert_eq!(scheduler.queue.peek_t_n(), None);
+        scheduler.submit(0, 3_000_000_000, 64).unwrap();
+        assert_eq!(scheduler.drain(4_000_000_000).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn flush_ready_releases_future_entries() {
+        let mut scheduler = Scheduler::new(ArcParams::default(), 8).unwrap();
+        scheduler.submit(0, 1_000_000_000, 64).unwrap();
+        scheduler.flush_ready(10);
+        assert_eq!(scheduler.drain(10).unwrap().len(), 1);
     }
 }

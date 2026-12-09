@@ -8,13 +8,18 @@ Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
 W6.18 opt-in Rust ARC. The estimator, release queue, QG guard/deadline drain,
 release statistics, slab/callback storage, shadow/live/killed sidecar modes,
-public-ABI declaration seam (20 functions), C/Rust layout gate, and an
-archive-symbol gate have landed. Next: the Rust sidecar slice (the C sidecar
-reads pacer internals), then the `SDF_USE_RUST_ARC=ON|OFF` definition swap, the
-installed consumer matrix, and panic containment.
+public-ABI declaration seam (20 functions), C/Rust layout gate, archive-symbol
+gate, and the Rust sidecar pump/flip/retention/shadow-record state machine have
+landed. Next: the sidecar renderer, POSIX endpoint, thread-safe singleton, and
+FFI exports, then the `SDF_USE_RUST_ARC=ON|OFF` definition swap, the installed
+consumer matrix, and panic containment.
 
 ## Recently landed
 
+- Rust ARC sidecar slice: the crate now mirrors the C pump (one-pump flips,
+  shadow/live/killed, pending-slot retention, shadow epoch/records/stats) over
+  preallocated fixed-slot storage; 37 crate tests. Renderer, endpoint,
+  singleton, and FFI exports remain.
 - ARC archive-symbol gate: `scripts/check_arc_symbols.py` compares
   `include/sdf/arc.h` with `nm` output for the built `libsdf_arc.a` (20 public
   functions plus a documented 10-symbol internal allowlist); wired into
@@ -60,7 +65,7 @@ installed consumer matrix, and panic containment.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 22/22 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 37/37 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |
