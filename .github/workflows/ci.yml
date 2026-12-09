@@ -235,7 +235,7 @@ jobs:
       - name: Install cffi (installed-artifact leg)
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest pyyaml prometheus-client xxhash
 
       - name: Install leg (pkg-config + find_package + installed CFFI)
         run: ./scripts/test_install.sh
@@ -276,7 +276,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y binutils cmake patchelf
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest pyyaml prometheus-client xxhash
 
       - name: Build the wheel artifact (${{ matrix.variant }} fountain, arc=${{ matrix.arc || 'OFF' }}, pacer=${{ matrix.arc_pacer || 'OFF' }})
         run: ./scripts/build_wheel.sh --out build/wheel --variant "${{ matrix.variant }}"
@@ -358,7 +358,7 @@ jobs:
       - name: Install Python/CFFI dependencies for the installed leg
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest
+          python3 -m pip install "cffi>=1.16" "pycparser>=2.22" "setuptools>=68" wheel pytest pyyaml prometheus-client xxhash
 
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
