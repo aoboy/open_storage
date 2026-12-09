@@ -155,6 +155,8 @@ If a claim here conflicts with the tree, fix this file.
   holds only the engine mutex.
   The pacer slab allocation lives until process exit because the ABI has no
   destroy entry; `delta_clamps` stays zero exactly like the C counter.
+- The FFI crate has a `panic-test` feature exporting `arc_test_panic`; it is
+  test-only, never shipped, and the probe needs `--features pacer,panic-test`.
 - The variant sanitizer leg runs ASan+UBSan and TSan; ASan disables leak detection: the caller-placed Rust pacer
   has no destroy entry, so its slab is intentionally leaked until exit.
 - Away from a named runner, `bench_arc_paired_history.py` exits 1 by design

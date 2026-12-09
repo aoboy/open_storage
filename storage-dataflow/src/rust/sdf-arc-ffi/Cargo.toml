@@ -11,6 +11,8 @@ crate-type = ["staticlib"]
 [features]
 # The seven pacer exports; the swap build excludes the C pacer sources.
 pacer = []
+# Test-only export that panics inside the containment wrapper.
+panic-test = []
 
 [dependencies]
 sdf-arc = { path = "../sdf-arc" }

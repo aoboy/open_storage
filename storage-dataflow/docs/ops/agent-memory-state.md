@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Panic containment: `panic-test` feature + C probe prove an export panic is
+  caught and the singleton recovers; the probe caught panic paths returning
+  `+EINVAL` (now `-EINVAL`).
 - Sidecar ingress: submission is now a lock-free SPSC push into an `Arc`
   ingress shared with the sidecar; apply work never blocks the producer. A
   producer mutex serialises concurrent submitters. 40 crate tests include a

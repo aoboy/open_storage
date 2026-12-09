@@ -376,7 +376,7 @@ fn render_locked(state: &State, out: *mut FILE) -> c_int {
 /// `cfg` must be null or point to a readable `arc_cfg_t`.
 #[no_mangle]
 pub unsafe extern "C" fn arc_sidecar_start(cfg: *const arc_cfg_t, mode: c_int) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if cfg.is_null() {
             return -EINVAL;
         }
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn arc_sidecar_submit(
     len: usize,
     producer_ts: u64,
 ) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if entry.is_null() && len > 0 {
             return -EINVAL;
         }
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn arc_sidecar_submit(
 
 #[no_mangle]
 pub extern "C" fn arc_sidecar_pump_once() -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         let mut state = lock();
         let Some(state) = state.as_mut() else {
             return -EINVAL;
@@ -560,7 +560,7 @@ pub extern "C" fn arc_sidecar_mode() -> c_int {
 
 #[no_mangle]
 pub extern "C" fn arc_sidecar_set_mode(mode: c_int) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         let Some(mode) = sidecar_mode(mode) else {
             return -EINVAL;
         };
@@ -577,7 +577,7 @@ pub extern "C" fn arc_sidecar_set_mode(mode: c_int) -> c_int {
 /// `out` must be null or point to a writable `arc_shadow_stats_t`.
 #[no_mangle]
 pub unsafe extern "C" fn arc_sidecar_shadow_stats(out: *mut arc_shadow_stats_t) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if out.is_null() {
             return -EINVAL;
         }
@@ -658,7 +658,7 @@ pub unsafe extern "C" fn arc_sidecar_shadow_records(
 /// `out` must be null or point to a writable `FILE`.
 #[no_mangle]
 pub unsafe extern "C" fn arc_sidecar_render_metrics(out: *mut FILE) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if out.is_null() {
             return -EINVAL;
         }
@@ -671,7 +671,7 @@ pub unsafe extern "C" fn arc_sidecar_render_metrics(out: *mut FILE) -> c_int {
 }
 
 unsafe extern "C" fn render_callback(_ud: *mut c_void, out: *mut FILE) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         let state = lock();
         match state.as_ref() {
             Some(state) => render_locked(state, out),
@@ -684,7 +684,7 @@ unsafe extern "C" fn render_callback(_ud: *mut c_void, out: *mut FILE) -> c_int 
 /// `addr` must be null or a NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn arc_sidecar_serve(addr: *const c_char) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if addr.is_null() {
             return -EINVAL;
         }
@@ -797,7 +797,7 @@ pub unsafe extern "C" fn arc_init(
     apply: arc_apply_fn,
     ctx: *mut c_void,
 ) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if p.is_null() || cfg.is_null() {
             return -EINVAL;
         }
@@ -833,7 +833,7 @@ pub unsafe extern "C" fn arc_submit(
     len: usize,
     producer_ts: u64,
 ) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if p.is_null() || (entry.is_null() && len > 0) {
             return -EINVAL;
         }
@@ -863,7 +863,7 @@ pub unsafe extern "C" fn arc_submit_at(
     producer_ts: u64,
     arrival_ts: u64,
 ) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if p.is_null() || (entry.is_null() && len > 0) {
             return -EINVAL;
         }
@@ -886,7 +886,7 @@ pub unsafe extern "C" fn arc_submit_at(
 #[cfg(feature = "pacer")]
 #[no_mangle]
 pub unsafe extern "C" fn arc_poll(p: *mut c_void, now_ns: u64) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         if p.is_null() {
             return -EINVAL;
         }
@@ -940,7 +940,7 @@ pub unsafe extern "C" fn arc_set_rtt(p: *mut c_void, rtt_sm_ns: u64) {
 #[cfg(feature = "pacer")]
 #[no_mangle]
 pub unsafe extern "C" fn arc_set_mode(p: *mut c_void, mode: c_int) -> c_int {
-    guard(EINVAL, || {
+    guard(-EINVAL, || {
         let Some(mode) = arc_mode(mode) else {
             return -EINVAL;
         };
@@ -980,5 +980,16 @@ pub unsafe extern "C" fn arc_debug_params(
                 *g_ns = g;
             }
         }
+    })
+}
+
+/// Test-only: prove a panic is caught inside the FFI wrapper and leaves the
+/// singleton usable. Feature-gated; never part of the shipped artifact.
+#[cfg(feature = "panic-test")]
+#[no_mangle]
+pub extern "C" fn arc_test_panic() -> c_int {
+    guard(-EINVAL, || -> c_int {
+        let _guard = lock();
+        panic!("arc_test_panic");
     })
 }

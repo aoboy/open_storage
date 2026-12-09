@@ -2163,7 +2163,10 @@ Auto-parameter adaptation (`auto_params=1`) is ported (RTT-driven U,
 inter-arrival delta window, reorder guard); a C/Rust differential over the
 internal `arc_debug_params` seam runs eight seeded fixed-clock streams against
 both pacers and diffs the parameter traces. The C suite still pins it off.
-The full swap also runs under C ASan+UBSan and TSan (the Rust staticlib is not
+A feature-gated panic probe calls an export that panics and verifies the
+wrapper returns the error code and the singleton stays usable; this caught and
+fixed the panic path returning `+EINVAL` instead of `-EINVAL`. The full swap
+also runs under C ASan+UBSan and TSan (the Rust staticlib is not
 instrumented; leak detection is off because the caller-placed Rust pacer has
 no destroy entry). A paired ARC benchmark (`make bench-arc-paired`, also recorded by `make
 bench` when cargo exists) runs the same `bench_arc` workloads in both arms, requires matching release counts, and records local

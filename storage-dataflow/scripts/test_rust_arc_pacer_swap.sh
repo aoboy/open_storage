@@ -28,6 +28,7 @@ for harness in cache_fill repair apply shm_chain; do
     SDF_BUILD_DIR="$BUILD" "$ROOT/tests/system/e2e_${harness}.sh"
 done
 
+"$ROOT/scripts/test_rust_arc_panic.sh"
 "$ROOT/scripts/test_rust_arc_python.sh"
 "$ROOT/scripts/test_rust_arc_consumers.sh"
 
