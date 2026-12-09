@@ -54,5 +54,6 @@ fi
 
 "$ROOT/scripts/test_rust_arc_ffi.sh"
 "$ROOT/scripts/test_rust_arc_swap.sh"
+"$ROOT/scripts/test_rust_arc_pacer_swap.sh"
 
-echo "test_rust_arc: OK (estimator + queue + drain + stats + slab/callback + fixed-slot storage + sidecar pump/mode/shadow records + 20-function ABI seam + layout + staticlib + Rust sidecar C ABI probe + SDF_USE_RUST_ARC=ON C suite)"
+echo "test_rust_arc: OK (estimator + queue + drain + stats + slab/callback + fixed-slot storage + sidecar pump/mode/shadow records + 20-function ABI seam + layout + staticlib + Rust sidecar C ABI probe + SDF_USE_RUST_ARC=ON C suite + Rust pacer swap suite)"

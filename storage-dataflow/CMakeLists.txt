@@ -164,11 +164,20 @@ target_include_directories(sdf_fluid PUBLIC include)
 # heap, and offset estimator stay C in this slice, so the caller-provided
 # pacer object and the seven arc_* pacer symbols are unchanged.
 option(SDF_USE_RUST_ARC "Use the Rust ARC sidecar (C pacer retained)" OFF)
-set(_arc_sources
-    src/c/arc/arc_heap.c
-    src/c/arc/arc_offset.c
-    src/c/arc/arc_pacer.c
-)
+# The full swap: the Rust staticlib also defines the seven pacer symbols, so
+# the C pacer/heap/offset translation units are excluded. The C-only
+# white-box unit test (arc_core) is not built in this variant.
+option(SDF_USE_RUST_ARC_PACER "Also use the Rust ARC pacer (requires SDF_USE_RUST_ARC)" OFF)
+if(SDF_USE_RUST_ARC_PACER AND NOT SDF_USE_RUST_ARC)
+    message(FATAL_ERROR "SDF_USE_RUST_ARC_PACER requires SDF_USE_RUST_ARC=ON")
+endif()
+set(_arc_sources)
+if(NOT SDF_USE_RUST_ARC_PACER)
+    list(APPEND _arc_sources
+        src/c/arc/arc_heap.c
+        src/c/arc/arc_offset.c
+        src/c/arc/arc_pacer.c)
+endif()
 set(SDF_ARC_NATIVE_LIBS m)
 set(SDF_ARC_PC_NATIVE_LIBS "-lm")
 set(SDF_ARC_CMAKE_NATIVE_LIBS "m")
@@ -181,11 +190,15 @@ if(SDF_USE_RUST_ARC)
     file(GLOB _arc_rust_sources CONFIGURE_DEPENDS
         "${_arc_crate}/src/*.rs"
         "${CMAKE_SOURCE_DIR}/src/rust/sdf-arc/src/*.rs")
+    set(_arc_cargo_features "")
+    if(SDF_USE_RUST_ARC_PACER)
+        set(_arc_cargo_features "--features" "pacer")
+    endif()
     add_custom_command(
         OUTPUT "${_arc_stamp}"
         COMMAND "${CMAKE_COMMAND}" -E env "CARGO_TARGET_DIR=${_arc_target}"
             "${SDF_ARC_CARGO}" build --manifest-path "${_arc_crate}/Cargo.toml"
-            --locked --release
+            --locked --release ${_arc_cargo_features}
         COMMAND "${CMAKE_COMMAND}" -E touch "${_arc_stamp}"
         BYPRODUCTS "${_arc_archive}"
         DEPENDS ${_arc_rust_sources}
@@ -206,7 +219,11 @@ if(SDF_USE_RUST_ARC)
     set(SDF_ARC_NATIVE_LIBS gcc_s util rt pthread m ${CMAKE_DL_LIBS} c)
     set(SDF_ARC_PC_NATIVE_LIBS "-lgcc_s -lutil -lrt -lpthread -lm -l${CMAKE_DL_LIBS} -lc")
     set(SDF_ARC_CMAKE_NATIVE_LIBS "${SDF_ARC_NATIVE_LIBS}")
-    message(STATUS "ARC sidecar: Rust (C pacer retained)")
+    if(SDF_USE_RUST_ARC_PACER)
+        message(STATUS "ARC: Rust pacer + sidecar (full swap)")
+    else()
+        message(STATUS "ARC sidecar: Rust (C pacer retained)")
+    endif()
 else()
     list(APPEND _arc_sources src/c/arc/arc_sidecar_main.c)
     message(STATUS "ARC sidecar: C (comparison-window default)")

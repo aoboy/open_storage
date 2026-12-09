@@ -110,10 +110,15 @@ add_test(NAME origin_coordinators COMMAND test_origin_coordinators)
 # Plan W4.2 — ARC core: paper 12.3 goldens + the QG guard (the
 # missing-predecessor timeout is pinned at the internal layer — the
 # public submit API cannot manufacture a block gap).
-add_executable(test_arc_core unit/test_arc_core.c)
-target_link_libraries(test_arc_core PRIVATE sdf_arc sdf_common)
-target_include_directories(test_arc_core PRIVATE ${CMAKE_SOURCE_DIR}/src/c/arc)
-add_test(NAME arc_core COMMAND test_arc_core)
+# White-box C pacer test (reads arc_state_t internals); the Rust pacer has no
+# such layout, so the full-swap variant exercises it through the public ABI
+# tests, parity, fuzz replay, and the sidecar suite instead.
+if(NOT SDF_USE_RUST_ARC_PACER)
+    add_executable(test_arc_core unit/test_arc_core.c)
+    target_link_libraries(test_arc_core PRIVATE sdf_arc sdf_common)
+    target_include_directories(test_arc_core PRIVATE ${CMAKE_SOURCE_DIR}/src/c/arc)
+    add_test(NAME arc_core COMMAND test_arc_core)
+endif()
 
 # Plan W4.3/W4.5 — the sidecar over the SPSC ring.
 add_executable(test_arc_sidecar integration/test_arc_sidecar.c)

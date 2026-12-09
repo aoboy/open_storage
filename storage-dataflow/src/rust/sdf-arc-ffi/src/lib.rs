@@ -152,6 +152,7 @@ fn params(cfg: &arc_cfg_t) -> ArcParams {
         },
         mode: arc_mode(cfg.mode as c_int).unwrap_or(ArcMode::QG),
         min_smooth_bytes: cfg.min_smooth_bytes as usize,
+        budget_ns: cfg.budget_ns,
     }
 }
 
@@ -167,7 +168,7 @@ fn stats_c(stats: &SchedulerStats, d: f64, e: f64) -> arc_stats_t {
         guard_timeouts: stats.guard_timeouts,
         s_n_rejects: stats.s_n_rejects,
         delta_clamps: 0,
-        budget_alerts: 0,
+        budget_alerts: stats.budget_alerts,
         added_count: stats.added_count,
         added_p50_ns: stats.added_p50_ns,
         added_p95_ns: stats.added_p95_ns,
@@ -723,5 +724,221 @@ pub unsafe extern "C" fn arc_sidecar_set_apply_observer(
             state.observer = observer;
             state.observer_ctx = ctx as usize;
         }
+    })
+}
+
+// ---- Pacer exports (feature `pacer`; the C pacer is excluded) -------------
+
+#[cfg(feature = "pacer")]
+use sdf_arc::ffi::arc_apply_fn;
+#[cfg(feature = "pacer")]
+use sdf_arc::pacer::Pacer;
+
+/// Caller-provided pacer object: the Rust pacer plus the C apply callback.
+/// Placed with `ptr::write`; there is no destroy entry in the ABI, so the
+/// pacer's internal slab allocation lives until process exit (the C pacer
+/// owns no heap state).
+#[cfg(feature = "pacer")]
+#[repr(C)]
+struct PacerObject {
+    pacer: Pacer,
+    apply: arc_apply_fn,
+    ctx: usize,
+}
+
+#[cfg(feature = "pacer")]
+fn pacer_shape(cfg: &arc_cfg_t) -> Option<(ArcParams, usize, usize, usize)> {
+    let capacity = cfg.capacity as usize;
+    let entry_max = cfg.entry_max as usize;
+    if capacity < 2 || !capacity.is_power_of_two() || entry_max == 0 || entry_max > (1 << 20) {
+        return None;
+    }
+    let params = params(cfg);
+    if sdf_arc::OffsetEstimator::new(params).is_err() {
+        return None;
+    }
+    Some((params, capacity, entry_max, cfg.batch_max as usize))
+}
+
+/// # Safety
+/// `cfg` must be null or point to a readable `arc_cfg_t`.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_sizeof(cfg: *const arc_cfg_t) -> usize {
+    guard(0, || {
+        if cfg.is_null() {
+            return 0;
+        }
+        match pacer_shape(unsafe { &*cfg }) {
+            Some(_) => std::mem::size_of::<PacerObject>(),
+            None => 0,
+        }
+    })
+}
+
+/// # Safety
+/// `p` must point to `arc_sizeof(cfg)` writable bytes; `cfg` must be readable.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_init(
+    p: *mut c_void,
+    cfg: *const arc_cfg_t,
+    apply: arc_apply_fn,
+    ctx: *mut c_void,
+) -> c_int {
+    guard(EINVAL, || {
+        if p.is_null() || cfg.is_null() {
+            return -EINVAL;
+        }
+        let Some((params, capacity, entry_max, batch_max)) = pacer_shape(unsafe { &*cfg }) else {
+            return -EINVAL;
+        };
+        match Pacer::with_batch(params, capacity, entry_max, batch_max) {
+            Ok(pacer) => {
+                unsafe {
+                    ptr::write(
+                        p as *mut PacerObject,
+                        PacerObject {
+                            pacer,
+                            apply,
+                            ctx: ctx as usize,
+                        },
+                    );
+                }
+                0
+            }
+            Err(_) => -EINVAL,
+        }
+    })
+}
+
+/// # Safety
+/// `p` must be an initialized pacer; `entry` must be null or `len` readable bytes.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_submit(
+    p: *mut c_void,
+    entry: *const c_void,
+    len: usize,
+    producer_ts: u64,
+) -> c_int {
+    guard(EINVAL, || {
+        if p.is_null() || (entry.is_null() && len > 0) {
+            return -EINVAL;
+        }
+        let object = unsafe { &mut *(p as *mut PacerObject) };
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(entry as *const u8, len) }
+        };
+        let now = unsafe { sdf_now_ns() };
+        match object.pacer.submit(bytes, producer_ts, now) {
+            Ok(schedule) => i32::from(schedule.bypass),
+            Err("entry too large") => -EINVAL,
+            Err(_) => -EAGAIN,
+        }
+    })
+}
+
+/// # Safety
+/// `p` must be an initialized pacer; `entry` must be null or `len` readable bytes.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_submit_at(
+    p: *mut c_void,
+    entry: *const c_void,
+    len: usize,
+    producer_ts: u64,
+    arrival_ts: u64,
+) -> c_int {
+    guard(EINVAL, || {
+        if p.is_null() || (entry.is_null() && len > 0) {
+            return -EINVAL;
+        }
+        let object = unsafe { &mut *(p as *mut PacerObject) };
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(entry as *const u8, len) }
+        };
+        match object.pacer.submit(bytes, producer_ts, arrival_ts) {
+            Ok(schedule) => i32::from(schedule.bypass),
+            Err("entry too large") => -EINVAL,
+            Err(_) => -EAGAIN,
+        }
+    })
+}
+
+/// # Safety
+/// `p` must be an initialized pacer.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_poll(p: *mut c_void, now_ns: u64) -> c_int {
+    guard(EINVAL, || {
+        if p.is_null() {
+            return -EINVAL;
+        }
+        let object = unsafe { &mut *(p as *mut PacerObject) };
+        let apply = object.apply;
+        let ctx = object.ctx as *mut c_void;
+        let mut callback = |bytes: &[u8], _release: &sdf_arc::heap::Release, ts: u64| {
+            if let Some(callback) = apply {
+                unsafe {
+                    callback(ctx, bytes.as_ptr() as *const c_void, bytes.len(), ts);
+                }
+            }
+        };
+        match object.pacer.apply_due(now_ns, &mut callback) {
+            Ok(released) => released.min(c_int::MAX as usize) as c_int,
+            Err(_) => -EINVAL,
+        }
+    })
+}
+
+/// # Safety
+/// `p` must be null or an initialized pacer.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_stats(p: *const c_void) -> arc_stats_t {
+    guard(arc_stats_t::default(), || {
+        if p.is_null() {
+            return arc_stats_t::default();
+        }
+        let object = unsafe { &*(p as *const PacerObject) };
+        stats_c(&object.pacer.stats(), object.pacer.d(), object.pacer.e())
+    })
+}
+
+/// # Safety
+/// `p` must be null or an initialized pacer.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_set_rtt(p: *mut c_void, rtt_sm_ns: u64) {
+    guard((), || {
+        if p.is_null() {
+            return;
+        }
+        // Auto parameters are not ported in this slice; the value is accepted
+        // for ABI compatibility and currently has no effect.
+        let _ = rtt_sm_ns;
+    })
+}
+
+/// # Safety
+/// `p` must be null or an initialized pacer.
+#[cfg(feature = "pacer")]
+#[no_mangle]
+pub unsafe extern "C" fn arc_set_mode(p: *mut c_void, mode: c_int) -> c_int {
+    guard(EINVAL, || {
+        let Some(mode) = arc_mode(mode) else {
+            return -EINVAL;
+        };
+        if p.is_null() {
+            return -EINVAL;
+        }
+        let object = unsafe { &mut *(p as *mut PacerObject) };
+        object.pacer.set_mode(mode);
+        0
     })
 }

@@ -2155,11 +2155,13 @@ staticlib now exports the thirteen sidecar symbols plus the test observer with
 panic containment, a Prometheus renderer, and the shared C metrics endpoint.
 `SDF_USE_RUST_ARC=ON` folds that archive into `libsdf_arc.a` beside the
 retained C pacer; the full C suite (28/28), the archive-symbol gate, and a
-dedicated ABI probe pass in that build. Remaining for the complete swap: the
-seven pacer exports (auto-parameter/budget/delta-clamp counters and
-caller-memory placement), the both-variant Python/e2e/fuzz/installed-consumer
-legs, and the comparison window. Sidecar production parity and the installed
-consumer matrix are still pending.
+dedicated ABI probe pass in that build. The seven pacer exports have since
+landed behind `SDF_USE_RUST_ARC_PACER` (caller-memory placement, bypass return
+codes, base-mode E, budget alerts); that build passes 27/27 CTest with the
+white-box C `arc_core` test excluded by design. Auto-parameter adaptation
+(`auto_params=1`) is not ported and no test exercises it. Remaining: the
+both-variant Python/e2e/installed-consumer legs and the comparison window.
+Sidecar production parity and the installed consumer matrix are still pending.
 
 **Objective:** port the corrected ARC pacer to Rust while preserving ordering,
 deadline, callback, shadow, deployment, and rollback semantics behind the

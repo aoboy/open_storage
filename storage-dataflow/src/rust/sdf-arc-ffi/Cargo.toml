@@ -8,6 +8,10 @@ publish = false
 # The opt-in CMake swap artifact: exports the ARC sidecar C ABI.
 crate-type = ["staticlib"]
 
+[features]
+# The seven pacer exports; the swap build excludes the C pacer sources.
+pacer = []
+
 [dependencies]
 sdf-arc = { path = "../sdf-arc" }
 

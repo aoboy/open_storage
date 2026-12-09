@@ -19,6 +19,7 @@ pub struct SchedulerStats {
     pub added_p95_ns: f64,
     pub added_p99_ns: f64,
     pub added_count: u64,
+    pub budget_alerts: u64,
     pub interval_error_max_ns: u64,
 }
 
@@ -72,7 +73,11 @@ impl Scheduler {
     }
 
     pub fn e(&self) -> f64 {
-        self.estimator.e()
+        if self.mode >= ArcMode::Q {
+            self.estimator.e()
+        } else {
+            self.estimator.d()
+        }
     }
 
     pub fn set_mode(&mut self, mode: ArcMode) {
@@ -88,6 +93,7 @@ impl Scheduler {
             added_p95_ns: percentile(&self.added_samples, self.added_n, 0.95),
             added_p99_ns: percentile(&self.added_samples, self.added_n, 0.99),
             added_count: self.added_n as u64,
+            budget_alerts: self.stats.budget_alerts,
             ..self.stats
         }
     }
@@ -102,6 +108,12 @@ impl Scheduler {
             self.added_pos = (self.added_pos + 1) % self.added_samples.len();
         }
 
+        if self.params.budget_ns > 0 {
+            let p99 = percentile(&self.added_samples, self.added_n, 0.99);
+            if p99 > self.params.budget_ns as f64 {
+                self.stats.budget_alerts += 1;
+            }
+        }
         if self.have_last_release {
             let rel_gap = now_ns as i64 - self.last_release_ts as i64;
             let prod_gap = release.s_n as i64 - self.last_release_s_ns as i64;

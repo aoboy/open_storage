@@ -53,6 +53,7 @@ pub struct ArcParams {
     pub t_idle_ns: u64,
     pub mode: ArcMode,
     pub min_smooth_bytes: usize,
+    pub budget_ns: u64,
 }
 
 impl Default for ArcParams {
@@ -70,6 +71,7 @@ impl Default for ArcParams {
             t_idle_ns: 1_000_000_000,
             mode: ArcMode::QG,
             min_smooth_bytes: 0,
+            budget_ns: 0,
         }
     }
 }
@@ -99,6 +101,7 @@ pub struct Schedule {
     pub e: f64,
     pub t_n: u64,
     pub len: u32,
+    pub bypass: bool,
 }
 
 pub struct OffsetEstimator {
@@ -153,6 +156,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
+                bypass: true,
                 s_n,
                 a_n,
                 d: self.d,
@@ -165,6 +169,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
+                bypass: true,
                 s_n,
                 a_n,
                 d: self.d,
@@ -178,6 +183,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
+                bypass: false,
                 s_n,
                 a_n,
                 d: self.d,
@@ -219,12 +225,14 @@ impl OffsetEstimator {
             self.e = self.d + p.gamma_ns as f64 / 2.0;
         }
         let offset = if p.mode >= ArcMode::Q { self.e } else { self.d };
-        let projected = (s_n as f64 + offset + p.j_ns as f64).round();
+        // C truncates the double rather than rounding it.
+        let projected = s_n as f64 + offset + p.j_ns as f64;
         let t_n = a_n.max(projected.max(0.0) as u64);
         Schedule {
             block_n,
             seq: 0,
             len: u32::try_from(len).unwrap_or(u32::MAX),
+            bypass: false,
             s_n,
             a_n,
             d: self.d,
@@ -252,6 +260,7 @@ mod tests {
             t_idle_ns: 1_000_000_000_000,
             mode: ArcMode::QG,
             min_smooth_bytes: 0,
+            budget_ns: 0,
         }
     }
 
@@ -281,7 +290,7 @@ mod tests {
         let schedule = sim.on_arrival(0, 50_000_000, 64);
         assert_eq!(schedule.d, 50_000_000.0);
         assert_eq!(schedule.e, 58_333_333.5);
-        assert_eq!(schedule.t_n, 58_333_334);
+        assert_eq!(schedule.t_n, 58_333_333);
 
         let base = ArcParams {
             mode: ArcMode::Base,
