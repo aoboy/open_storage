@@ -18,6 +18,12 @@ else
     echo "nm not installed; skipping the ARC archive-symbol gate" >&2
 fi
 
+# Comparator/harness selftests (the hosted style job runs these too; keep the
+# local gate from drifting on script logic that only CI used to exercise).
+python3 scripts/check_arc_symbols.py --selftest
+python3 scripts/bench_arc_paired_history.py --selftest
+python3 scripts/fetch_bench_history.py --selftest
+
 # C integration tests render their real scrape bodies for the Python
 # dashboard/query validator. Keep this inside the ignored build tree.
 export SDF_METRICS_FIXTURE_DIR="$ROOT/build/metrics-fixtures"
