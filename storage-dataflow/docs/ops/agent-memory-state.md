@@ -18,6 +18,8 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Both-variant e2e: the four system harnesses accept `SDF_BUILD_DIR`; the
+  full Rust pacer+sidecar tree passes cache_fill, repair, apply, and shm_chain.
 - Rust ARC sidecar FFI + opt-in swap: `sdf-arc-ffi` exports the 13 sidecar
   symbols and the test observer with panic containment; `SDF_USE_RUST_ARC=ON`
   merges it into `libsdf_arc.a` with the C pacer retained and passes 28/28
@@ -73,7 +75,7 @@ both-variant consumer matrix and the comparison window.
 |---|---|---|
 | `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 37/37 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-09 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 10 internal symbols; C ABI probe |
-| `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-09 | 27/27 CTest (arc_core is C-white-box only); Rust pacer + sidecar; 20 public + 2 internal symbols |
+| `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-09 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 2 internal symbols |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |

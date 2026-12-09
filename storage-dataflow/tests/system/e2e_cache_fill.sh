@@ -4,19 +4,26 @@
 # Runs the wm-proxy shell across steady / slow / dies / flapping with
 # the built-in gates trusted via exit codes, then the bytes-neutral
 # A/B leg (treatment vs control must move the same bytes with zero
-# failures), recording every PROXY line to build/bench_results.txt
+# failures), recording every PROXY line to $BUILD/bench_results.txt
 # (recorded, never ctest-gated). Exits nonzero on any gate failure.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-./scripts/build.sh >/dev/null
+# SDF_BUILD_DIR runs the harness against a prebuilt variant tree (W6.18).
+BUILD="${SDF_BUILD_DIR:-build}"
+if [[ -z "${SDF_BUILD_DIR:-}" ]]; then
+    ./scripts/build.sh >/dev/null
+elif [[ ! -x "$BUILD/wm-proxy" ]]; then
+    echo "e2e: SDF_BUILD_DIR=$BUILD is not built" >&2
+    exit 1
+fi
 
 UNITS="${SDF_E2E_UNITS:-8192}"
-PROXY="build/wm-proxy"
-RESULTS="build/bench_results.txt"
-mkdir -p build
+PROXY=""$BUILD/wm-proxy""
+RESULTS="$BUILD/bench_results.txt"
+mkdir -p "$BUILD"
 
 gate=0
 

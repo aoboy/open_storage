@@ -7,7 +7,7 @@
 # eps=0.15) across the ladder with per-block assertions: blocks=,
 # block_rounds= (one value per block), block_fallback=, block_ok=.
 # Every block must complete byte-exact (exit-code gates); the Pareto
-# lines record to build/bench_results.txt (overhead = bytes_tx /
+# lines record to $BUILD/bench_results.txt (overhead = bytes_tx /
 # object bytes). ARQ fallback is EXPECTED past the slack (loss > eps):
 # the never-ship-incomplete guarantee is the gate.
 set -euo pipefail
@@ -15,15 +15,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-./scripts/build.sh >/dev/null
+# SDF_BUILD_DIR runs the harness against a prebuilt variant tree (W6.18).
+BUILD="${SDF_BUILD_DIR:-build}"
+if [[ -z "${SDF_BUILD_DIR:-}" ]]; then
+    ./scripts/build.sh >/dev/null
+elif [[ ! -x "$BUILD/wm-proxy" ]]; then
+    echo "e2e: SDF_BUILD_DIR=$BUILD is not built" >&2
+    exit 1
+fi
 
-RESULTS="build/bench_results.txt"
-mkdir -p build
+RESULTS="$BUILD/bench_results.txt"
+mkdir -p "$BUILD"
 gate=0
 
 run_one() {
     local out
-    if ! out="$(build/fluid-repair "$@")"; then
+    if ! out="$("$BUILD/fluid-repair" "$@")"; then
         echo "E2E FAIL: $* (nonzero exit)" >&2
         gate=1
         return
@@ -38,7 +45,7 @@ run_blocks() {
     local want="$1"
     shift
     local out
-    if ! out="$(build/fluid-repair "$@")"; then
+    if ! out="$("$BUILD/fluid-repair" "$@")"; then
         echo "E2E FAIL: $* (nonzero exit)" >&2
         gate=1
         return

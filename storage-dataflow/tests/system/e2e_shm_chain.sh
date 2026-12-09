@@ -14,7 +14,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-./scripts/build.sh >/dev/null
+# SDF_BUILD_DIR runs the harness against a prebuilt variant tree (W6.18).
+BUILD="${SDF_BUILD_DIR:-build}"
+if [[ -z "${SDF_BUILD_DIR:-}" ]]; then
+    ./scripts/build.sh >/dev/null
+elif [[ ! -x "$BUILD/wm-proxy" ]]; then
+    echo "e2e: SDF_BUILD_DIR=$BUILD is not built" >&2
+    exit 1
+fi
 
 PORT=$((22700 + RANDOM % 200))
 NAME="sdf-e2e-chain-$$"
@@ -25,7 +32,7 @@ TIMEOUT_S=30
 rm -f "/dev/shm/$NAME" 2>/dev/null || true
 
 SDF_METRICS_ENDPOINT="127.0.0.1:$PORT" \
-    build/wm-proxy --units "$UNITS" --pace-ns $((PACE_US * 1000)) \
+    "$BUILD/wm-proxy" --units "$UNITS" --pace-ns $((PACE_US * 1000)) \
     --shm "$NAME" --profile steady >"/tmp/sdf-chain-proxy.log" 2>&1 &
 PROXY_PID=$!
 

@@ -11,21 +11,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-./scripts/build.sh >/dev/null
+# SDF_BUILD_DIR runs the harness against a prebuilt variant tree (W6.18).
+BUILD="${SDF_BUILD_DIR:-build}"
+if [[ -z "${SDF_BUILD_DIR:-}" ]]; then
+    ./scripts/build.sh >/dev/null
+elif [[ ! -x "$BUILD/wm-proxy" ]]; then
+    echo "e2e: SDF_BUILD_DIR=$BUILD is not built" >&2
+    exit 1
+fi
 
 gate=0
 
 # 1. the sidecar in every mode (the in-process bursty generator)
-if ! build/tests/c/test_arc_sidecar >/dev/null; then
+if ! "$BUILD/tests/c/test_arc_sidecar" >/dev/null; then
     echo "E2E FAIL: sidecar modes" >&2
     gate=1
 fi
 
 # 2. the ARC core goldens (the promotion evidence is only meaningful if
 #    the schedule math is the paper's)
-if ! build/tests/c/test_arc_core >/dev/null; then
-    echo "E2E FAIL: ARC core goldens" >&2
-    gate=1
+# The full Rust pacer variant has no C-white-box arc_core binary.
+if [[ -x "$BUILD/tests/c/test_arc_core" ]]; then
+    if ! "$BUILD/tests/c/test_arc_core" >/dev/null; then
+        echo "E2E FAIL: ARC core goldens" >&2
+        gate=1
+    fi
 fi
 
 # 3. the deploy controller flow: shadow -> live -> (breach) -> killed.
@@ -117,4 +127,8 @@ if [[ "$gate" -ne 0 ]]; then
     echo "e2e_apply: FAILED" >&2
     exit 1
 fi
-echo "e2e_apply: OK (sidecar modes, ARC goldens, kill-switch runbook flow)"
+if [[ -x "$BUILD/tests/c/test_arc_core" ]]; then
+    echo "e2e_apply: OK (sidecar modes, ARC goldens, kill-switch runbook flow)"
+else
+    echo "e2e_apply: OK (sidecar modes, kill-switch runbook flow; C-white-box goldens absent)"
+fi

@@ -152,8 +152,11 @@ If a claim here conflicts with the tree, fix this file.
 - The Rust sidecar owns its pacer and exports the 13 sidecar symbols; the seven
   pacer symbols stay C because the Rust estimator lacks the auto-parameter,
   budget-alert, and delta-clamp counters and the caller-memory placement.
-  `SDF_USE_RUST_ARC=ON` builds `build-rust-arc/`; the POST_BUILD merge is
-  re-triggered by `cmake/rust_arc_link_anchor.c` when only Rust changes.
+  `SDF_USE_RUST_ARC=ON` builds `build-rust-arc/`; the full swap adds
+  `SDF_USE_RUST_ARC_PACER=ON` (`build-rust-arc-pacer/`). The POST_BUILD merge
+  is re-triggered by `cmake/rust_arc_link_anchor.c` when only Rust changes.
+- The system e2e harnesses take `SDF_BUILD_DIR=<tree>` to run against a
+  prebuilt variant; without it they build and use `build/`.
 - `scripts/check_arc_symbols.py` runs inside `make test`; its internal-symbol
   allowlist is explicit, so a new non-static `arc_*` helper fails the gate by
   design. Add it to `INTERNAL_SYMBOLS` with its file, or make it `static`.
