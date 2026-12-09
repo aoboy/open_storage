@@ -2143,9 +2143,15 @@ The crate now also builds a staticlib and declares the complete public ARC ABI
 v2 surface; cbindgen regenerates the Rust view and the gate diffs it against
 `include/sdf/arc.h` (20 functions, 7 typedefs, 4 structs, 1 enum, 1 function
 pointer identical), and a two-translation-unit probe compares 69 field/enum
-observations and 6 type sizes. `make rust-arc` passes fmt/clippy/tests. The C pacer
-remains the default; the opt-in definition swap, symbol parity, sidecar
-production parity, and installed consumer matrix are still pending.
+observations and 6 type sizes. `make rust-arc` passes fmt/clippy/tests, and
+`scripts/check_arc_symbols.py` (wired into `make test`) pins the built
+`libsdf_arc.a` to the 20 declared functions plus a documented 10-symbol
+internal allowlist, failing on a dropped translation unit or a stray `arc_*`
+export. The C pacer remains the default. The definition swap is gated on the
+Rust sidecar slice, not only symbol work: `arc_sidecar_main.c` dereferences
+pacer internals (`last_release`, `last_sched`, `heap_n`), so a pacer-only swap
+cannot link. Sidecar production parity, the swap itself, and the installed
+consumer matrix are still pending.
 
 **Objective:** port the corrected ARC pacer to Rust while preserving ordering,
 deadline, callback, shadow, deployment, and rollback semantics behind the

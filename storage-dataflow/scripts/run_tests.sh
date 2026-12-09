@@ -9,6 +9,15 @@ cd "$ROOT"
 # stale binaries against edited sources.
 ./scripts/build.sh
 
+# W6.18: the built archive must define exactly the public ARC ABI; the
+# declaration seam cannot see a dropped translation unit or a stray export.
+if command -v nm >/dev/null 2>&1; then
+    python3 scripts/check_arc_symbols.py --header include/sdf/arc.h \
+        --archive build/libsdf_arc.a
+else
+    echo "nm not installed; skipping the ARC archive-symbol gate" >&2
+fi
+
 # C integration tests render their real scrape bodies for the Python
 # dashboard/query validator. Keep this inside the ignored build tree.
 export SDF_METRICS_FIXTURE_DIR="$ROOT/build/metrics-fixtures"

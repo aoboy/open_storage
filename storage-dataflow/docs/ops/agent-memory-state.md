@@ -1,19 +1,24 @@
 # Agent memory — current state
 
-As of 2026-11-22 · current code/evidence change: artifact-history redirect fix
-Last full local gate: 2026-11-22 on this change (verify before reuse).
+As of 2026-12-09 · current code/evidence change: ARC archive-symbol gate
+Last full local gate: 2026-12-09 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
 ## Focus
 
 W6.18 opt-in Rust ARC. The estimator, release queue, QG guard/deadline drain,
 release statistics, slab/callback storage, shadow/live/killed sidecar modes,
-public-ABI declaration seam (20 functions), and C/Rust layout gate have landed.
-Next: the `SDF_USE_RUST_ARC=ON|OFF` definition swap and symbol parity, then
-sidecar production parity, the installed consumer matrix, and panic containment.
+public-ABI declaration seam (20 functions), C/Rust layout gate, and an
+archive-symbol gate have landed. Next: the Rust sidecar slice (the C sidecar
+reads pacer internals), then the `SDF_USE_RUST_ARC=ON|OFF` definition swap, the
+installed consumer matrix, and panic containment.
 
 ## Recently landed
 
+- ARC archive-symbol gate: `scripts/check_arc_symbols.py` compares
+  `include/sdf/arc.h` with `nm` output for the built `libsdf_arc.a` (20 public
+  functions plus a documented 10-symbol internal allowlist); wired into
+  `make test`. Negative cases return 1; a missing archive returns 2.
 - Artifact-history download fix: strip `Authorization` on cross-host redirects;
   a loopback regression test proves the API receives the token and signed
   storage does not. Full local gate green on 2026-11-22; no hosted rerun yet.
@@ -33,7 +38,9 @@ sidecar production parity, the installed consumer matrix, and panic containment.
 ## Open / blocked
 
 - W6.18: definition swap/symbol parity; sidecar production parity; installed
-  consumer matrix; panic containment. C remains the default.
+  consumer matrix; panic containment. C remains the default. The archive-symbol
+  gate now pins `libsdf_arc.a` to the declared ABI; the swap is blocked on the
+  Rust sidecar because the C sidecar reads pacer internals.
 - Graphify: optional local tool; no controlled A/B on representative tasks,
   and cross-language CFFI/Rust-FFI edges are absent. Do not make it mandatory
   or cite it as evidence.
@@ -53,7 +60,7 @@ sidecar production parity, the installed consumer matrix, and panic containment.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-11-22 | green; 28/28 CTest, 28/28 C/Rust, 122/122 Python, 22/22 Rust ARC, 1,410 parity; Helm 12/12 |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 22/22 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |
