@@ -171,6 +171,9 @@ If a claim here conflicts with the tree, fix this file.
 - The QG guard runs only in QG mode. Applying it in IMMEDIATE livelocks on a
   parked missing-predecessor entry (found by the randomized pacer
   differential); the Rust estimator must also be told `arc_set_mode`.
+- Helm chart: PDB and NetworkPolicy are opt-in values; the `helm test` hook
+  pod probes `/readyz` through the Service. Rendered templates (24 resources)
+  are not cluster evidence.
 - `arc_debug_params` is a test-only seam present in both pacers; the C/Rust
   auto-parameter differential diffs its output. It is on the internal
   allowlist, not the public ABI.

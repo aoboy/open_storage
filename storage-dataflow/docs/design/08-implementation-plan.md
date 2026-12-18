@@ -2089,10 +2089,14 @@ ARC mode and FLUID classes, and the installed-wheel smoke runs two service
 ticks, the status command, and live `/healthz`/`/readyz` probes outside the
 checkout. The control-plane Helm
 chart now exists with strict ConfigMap mounting, HTTP probes, security
-context, resources, and dev/staging/prod values; `make helm` passes Helm
-4.3.2 lint/rendering and kubeconform schema validation, and ci.yml has a
-pinned-Helm/kubeconform job that uploads the rendered manifests. RPM packaging and cluster deployment remain blocked on a
-named target distro and test cluster.
+context, resources, and dev/staging/prod values; an opt-in PodDisruptionBudget
+and NetworkPolicy (ingress limited to the health port) plus a `helm test`
+hook that probes `/readyz` through the Service were added, and the local test
+asserts their presence per environment and the `minAvailable` PDB arm. `make
+helm` passes Helm 4.3.2 lint/rendering and kubeconform schema validation (24
+resources across five renders), and ci.yml has a pinned-Helm/kubeconform job
+that uploads the rendered manifests. RPM packaging and cluster deployment
+remain blocked on a named target distro and test cluster.
 
 **Objective:** replace the RPM and Helm placeholders with tested distribution
 artifacts while preserving the existing static-library surface and the rule

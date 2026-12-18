@@ -51,6 +51,27 @@ health:
   initialDelaySeconds: 2
   periodSeconds: 10
 
+podDisruptionBudget:
+  # Opt-in: only meaningful with multiple replicas or a policy that tolerates
+  # a single-replica eviction.
+  enabled: false
+  minAvailable: 1
+  maxUnavailable: ""
+
+networkPolicy:
+  # Opt-in: allow ingress only to the health port and DNS egress by default.
+  enabled: false
+  allowDns: true
+  extraEgress: []
+
+test:
+  # `helm test` hook pod that calls /readyz through the Service.
+  enabled: true
+  image:
+    repository: busybox
+    tag: "1.36"
+  timeoutSeconds: 60
+
 env: {}
 extraArgs: []
 nodeSelector: {}

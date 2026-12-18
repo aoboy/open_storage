@@ -1,0 +1,36 @@
+{{- if and .Values.test.enabled .Values.service.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-test-readyz" (include "sdf.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "sdf.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  activeDeadlineSeconds: {{ .Values.test.timeoutSeconds }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: readyz
+      image: "{{ .Values.test.image.repository }}:{{ .Values.test.image.tag }}"
+      imagePullPolicy: IfNotPresent
+      command:
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - {{ printf "http://%s:%v%s" (include "sdf.fullname" .) .Values.service.port .Values.health.readinessPath | quote }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+{{- end }}

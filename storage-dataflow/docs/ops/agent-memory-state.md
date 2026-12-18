@@ -1,6 +1,6 @@
 # Agent memory — current state
 
-As of 2026-12-18 · current code/evidence change: caller-memory pacer placement
+As of 2026-12-18 · current code/evidence change: Helm chart hardening (W6.17)
 Last full local gate: 2026-12-18 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
@@ -18,6 +18,11 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Helm hardening (W6.17): opt-in PodDisruptionBudget (staging/prod
+  `maxUnavailable: 1`) and NetworkPolicy (prod; ingress on health port, DNS
+  egress), plus a `helm test` `/readyz` hook pod; chart version 1.1.0.
+  `test_helm.sh` asserts the per-env presence/absence and the `minAvailable`
+  arm; kubeconform validates 24 resources across five renders.
 - Caller-memory pacer placement: the release heap (custom min-heap over a raw
   slice), slab, bookkeeping and free stack live in the `arc_sizeof()` buffer;
   the owned pacer uses boxes with the same core. ASan leak detection is now

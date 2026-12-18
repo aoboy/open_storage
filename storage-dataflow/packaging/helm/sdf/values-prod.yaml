@@ -3,3 +3,10 @@ image:
   tag: "1.0.0"
 config:
   existingConfigMap: sdf-config-prod
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true

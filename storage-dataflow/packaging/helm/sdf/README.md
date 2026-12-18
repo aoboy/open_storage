@@ -43,6 +43,22 @@ The runtime health file lives on an `emptyDir` at `/var/run/sdf/health.json`.
 The container root filesystem is read-only, Linux capabilities are dropped,
 and the pod runs as non-root.
 
+## Test hook and policy resources
+
+`helm test <release>` runs a one-shot Pod that requests `/readyz` through the
+Service (`test.enabled`, default on). Disable it with `--set test.enabled=false`.
+
+Optional policy resources are value-driven:
+
+- `podDisruptionBudget.enabled` (default off): renders
+  `policy/v1` PodDisruptionBudget with `maxUnavailable` when set, otherwise
+  `minAvailable`. `values-staging.yaml` and `values-prod.yaml` enable it with
+  `maxUnavailable: 1`.
+- `networkPolicy.enabled` (default off): renders an opt-in `NetworkPolicy`
+  allowing ingress only to `health.port` and DNS egress (port 53) unless
+  `networkPolicy.allowDns=false`, with additional egress rules under
+  `networkPolicy.extraEgress`. `values-prod.yaml` enables it.
+
 ## Upgrade and rollback
 
 ```sh
@@ -61,10 +77,12 @@ HELM=/path/to/helm make helm
 ```
 
 This runs `helm lint --strict` and renders default, dev, staging, and prod
-values. It checks the Deployment, Service, control-plane container, both
-probes, and the read-only root filesystem. Template success is not a cluster
-deployment claim; an available kind/cluster is still required for readiness,
-rollback, and real control-operation evidence.
+values plus the `minAvailable` PodDisruptionBudget arm. It checks the
+Deployment, Service, control-plane container, both probes, the read-only root
+filesystem, the `helm test` hook, and the per-environment policy-resource
+presence/absence rules. Template success is not a cluster deployment claim; an
+available kind/cluster is still required for readiness, rollback, and real
+control-operation evidence.
 
 ## Boundaries
 

@@ -3,3 +3,7 @@ image:
   tag: staging
 config:
   existingConfigMap: sdf-config-staging
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
