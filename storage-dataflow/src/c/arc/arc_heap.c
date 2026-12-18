@@ -174,7 +174,7 @@ int arc_drain(arc_state_t *s, uint64_t now_ns) {
             break;
         }
 
-        if (s->mode >= ARC_MODE_QG) {
+        if (s->mode == ARC_MODE_QG) {
             int ordered =
                 s->order_initialized ? (rel.block_n <= s->last_released_n + 1) : (rel.block_n == 0);
             if (!ordered) {

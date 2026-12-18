@@ -165,6 +165,9 @@ If a claim here conflicts with the tree, fix this file.
   compares release counts, not checksums.
 - ADR-0011 retains C as the ARC default; the W6.18 comparison review records
   the evidence and gaps. Do not describe the Rust arm as production.
+- The QG guard runs only in QG mode. Applying it in IMMEDIATE livelocks on a
+  parked missing-predecessor entry (found by the randomized pacer
+  differential); the Rust estimator must also be told `arc_set_mode`.
 - `arc_debug_params` is a test-only seam present in both pacers; the C/Rust
   auto-parameter differential diffs its output. It is on the internal
   allowlist, not the public ABI.

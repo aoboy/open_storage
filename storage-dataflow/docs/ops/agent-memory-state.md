@@ -18,6 +18,10 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Pacer parity: J.5 delta clamp on `T_n` + `delta_clamps` ported; the QG guard
+  runs only in QG mode (fixes a C IMMEDIATE livelock found by randomization);
+  the Rust estimator now follows `arc_set_mode` and reads post-auto parameters.
+  Randomized dual-pacer differential: 12 scenarios / 8,221 events identical.
 - Panic containment: `panic-test` feature + C probe prove an export panic is
   caught and the singleton recovers; the probe caught panic paths returning
   `+EINVAL` (now `-EINVAL`).

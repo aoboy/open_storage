@@ -179,7 +179,7 @@ fn stats_c(stats: &SchedulerStats, d: f64, e: f64) -> arc_stats_t {
         guard_waits: stats.guard_waits,
         guard_timeouts: stats.guard_timeouts,
         s_n_rejects: stats.s_n_rejects,
-        delta_clamps: 0,
+        delta_clamps: stats.delta_clamps,
         budget_alerts: stats.budget_alerts,
         added_count: stats.added_count,
         added_p50_ns: stats.added_p50_ns,
@@ -845,7 +845,7 @@ pub unsafe extern "C" fn arc_submit(
         };
         let now = unsafe { sdf_now_ns() };
         match object.pacer.submit(bytes, producer_ts, now) {
-            Ok(schedule) => i32::from(schedule.bypass),
+            Ok(schedule) => i32::from(schedule.how != 0),
             Err("entry too large") => -EINVAL,
             Err(_) => -EAGAIN,
         }
@@ -874,7 +874,7 @@ pub unsafe extern "C" fn arc_submit_at(
             unsafe { std::slice::from_raw_parts(entry as *const u8, len) }
         };
         match object.pacer.submit(bytes, producer_ts, arrival_ts) {
-            Ok(schedule) => i32::from(schedule.bypass),
+            Ok(schedule) => i32::from(schedule.how != 0),
             Err("entry too large") => -EINVAL,
             Err(_) => -EAGAIN,
         }

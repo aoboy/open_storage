@@ -111,7 +111,8 @@ pub struct Schedule {
     pub e: f64,
     pub t_n: u64,
     pub len: u32,
-    pub bypass: bool,
+    /// Mirror of C `scheduled_now`: 0 scheduled, 1 IMMEDIATE, 2 bypass.
+    pub how: u8,
 }
 
 pub struct OffsetEstimator {
@@ -190,6 +191,10 @@ impl OffsetEstimator {
         self.params.rtt_sm_ns = rtt_sm_ns;
     }
 
+    pub fn set_mode(&mut self, mode: ArcMode) {
+        self.params.mode = mode;
+    }
+
     fn auto_params(&mut self) {
         if !self.params.auto_params {
             return;
@@ -224,7 +229,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
-                bypass: true,
+                how: 1,
                 s_n,
                 a_n,
                 d: self.d,
@@ -237,7 +242,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
-                bypass: true,
+                how: 2,
                 s_n,
                 a_n,
                 d: self.d,
@@ -251,7 +256,7 @@ impl OffsetEstimator {
                 block_n,
                 seq: 0,
                 len: u32::try_from(len).unwrap_or(u32::MAX),
-                bypass: false,
+                how: 0,
                 s_n,
                 a_n,
                 d: self.d,
@@ -295,6 +300,8 @@ impl OffsetEstimator {
             self.blocks_since_param = 0;
             self.auto_params();
         }
+        // auto_params may have changed U/delta/G; C reads the state live.
+        let p = self.params;
 
         let x = a_n as f64 - (s_n as f64 + self.d);
         let u = p.u_ns as f64;
@@ -322,7 +329,7 @@ impl OffsetEstimator {
             block_n,
             seq: 0,
             len: u32::try_from(len).unwrap_or(u32::MAX),
-            bypass: false,
+            how: 0,
             s_n,
             a_n,
             d: self.d,

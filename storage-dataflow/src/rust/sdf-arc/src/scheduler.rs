@@ -20,6 +20,7 @@ pub struct SchedulerStats {
     pub added_p99_ns: f64,
     pub added_count: u64,
     pub budget_alerts: u64,
+    pub delta_clamps: u64,
     pub interval_error_max_ns: u64,
 }
 
@@ -98,6 +99,7 @@ impl Scheduler {
 
     pub fn set_mode(&mut self, mode: ArcMode) {
         self.mode = mode;
+        self.estimator.set_mode(mode);
     }
 
     pub fn stats(&self) -> SchedulerStats {
@@ -143,12 +145,35 @@ impl Scheduler {
         self.have_last_release = true;
     }
 
-    pub fn submit(&mut self, s_n: u64, a_n: u64, len: usize) -> Result<Schedule, &'static str> {
+    /// Arrival + J.5 clamp. C clamps the queued schedule to `A_n + delta`
+    /// for normally scheduled blocks (not IMMEDIATE or small-entry bypass),
+    /// keeps the pre-clamp deadline, and counts the clamp.
+    fn prepare(&mut self, s_n: u64, a_n: u64, len: usize) -> (Schedule, u64) {
         let mut schedule = self.estimator.on_arrival(s_n, a_n, len);
         schedule.seq = self.next_seq;
+        let mut deadline = if schedule.how == 1 {
+            schedule.t_n
+        } else {
+            schedule.t_n.saturating_add(self.estimator.g_ns())
+        };
+        if schedule.how == 0 {
+            let limit = a_n.saturating_add(self.estimator.delta_ns());
+            if schedule.t_n > limit {
+                schedule.t_n = limit;
+                self.stats.delta_clamps += 1;
+                if deadline < schedule.t_n {
+                    deadline = schedule.t_n;
+                }
+            }
+        }
+        (schedule, deadline)
+    }
+
+    pub fn submit(&mut self, s_n: u64, a_n: u64, len: usize) -> Result<Schedule, &'static str> {
+        let (schedule, deadline) = self.prepare(s_n, a_n, len);
         self.queue.push(Release {
             t_n: schedule.t_n,
-            t_deadline: schedule.t_n.saturating_add(self.estimator.g_ns()),
+            t_deadline: deadline,
             block_n: schedule.block_n,
             s_n,
             a_n,
@@ -168,11 +193,10 @@ impl Scheduler {
         len: usize,
         slot: u32,
     ) -> Result<Schedule, &'static str> {
-        let mut schedule = self.estimator.on_arrival(s_n, a_n, len);
-        schedule.seq = self.next_seq;
+        let (schedule, deadline) = self.prepare(s_n, a_n, len);
         self.queue.push(Release {
             t_n: schedule.t_n,
-            t_deadline: schedule.t_n.saturating_add(self.estimator.g_ns()),
+            t_deadline: deadline,
             block_n: schedule.block_n,
             s_n,
             a_n,
@@ -206,7 +230,7 @@ impl Scheduler {
             }
             let mut release = self.queue.pop().ok_or("heap unexpectedly empty")?;
 
-            if self.mode >= ArcMode::QG {
+            if self.mode == ArcMode::QG {
                 let ordered = if self.order_initialized {
                     release.block_n <= self.last_released_n + 1
                 } else {
@@ -394,6 +418,23 @@ mod tests {
         let schedule = scheduler.submit(0, 50_000_000, 64).unwrap();
         assert_eq!(schedule.block_n, 0);
         assert_eq!(scheduler.drain(60_000_000).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn delta_clamp_limits_schedule_and_counts() {
+        let params = ArcParams {
+            delta_ns: 0,
+            g_ns: 50_000_000,
+            ..ArcParams::default()
+        };
+        let mut scheduler = Scheduler::new(params, 8).unwrap();
+        let schedule = scheduler.submit(0, 0, 64).unwrap();
+        assert_eq!(schedule.t_n, 0);
+        assert_eq!(scheduler.stats().delta_clamps, 1);
+        let out = scheduler.drain(1).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].t_n, 0);
+        assert!(out[0].t_deadline > out[0].t_n);
     }
 
     #[test]

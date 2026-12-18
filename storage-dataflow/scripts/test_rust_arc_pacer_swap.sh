@@ -22,6 +22,7 @@ ctest --test-dir "$BUILD" --output-on-failure
 
 # C/Rust auto-parameter differential (internal test seams, fixed clock).
 "$ROOT/scripts/test_rust_arc_auto_diff.sh"
+"$ROOT/scripts/test_rust_arc_pacer_diff.sh"
 
 # The same system harnesses the default gate runs, against this variant tree.
 for harness in cache_fill repair apply shm_chain; do
