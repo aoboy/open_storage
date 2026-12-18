@@ -1,8 +1,10 @@
 name: bench
 
 # Nightly control-plane regression gate (plan W6.5, design 00 section
-# 11.3): fail when p99 regresses more than 5% against the median of the
-# last 7 days. Never ctest-gated — it needs history and a quiet runner.
+# 11.3): compares p99 against the median of the last 7 days (same
+# measurement version). Shared hosted runners record the delta; the >5%
+# failure gate activates only on a named reference runner
+# (vars.SDF_BENCH_REFERENCE_RUNNER). Never ctest-gated.
 
 on:
   schedule:
@@ -102,12 +104,20 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --days 7 \
             --out bench-history --exclude-run "$GITHUB_RUN_ID"
 
-      - name: Regression gate (p99 > 5% vs the 7-day median)
+      - name: Regression gate (p99 > 5% vs the 7-day median; named runner only)
+        env:
+          SDF_BENCH_REFERENCE_RUNNER: ${{ vars.SDF_BENCH_REFERENCE_RUNNER }}
         run: |
-          python3 scripts/bench_regression.py \
-            --history bench-history \
-            --current out/bench/wm_control_microbench.json \
-            --metric step_ns.p99 --threshold 0.05
+          args=(
+            --history bench-history
+            --current out/bench/wm_control_microbench.json
+            --metric step_ns.p99
+            --threshold 0.05
+          )
+          if [[ -n "${SDF_BENCH_REFERENCE_RUNNER:-}" ]]; then
+            args+=(--reference-runner "$SDF_BENCH_REFERENCE_RUNNER")
+          fi
+          python3 scripts/bench_regression.py "${args[@]}"
 
       - name: Upload the C bench record
         uses: actions/upload-artifact@v6

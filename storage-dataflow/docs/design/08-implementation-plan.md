@@ -1328,8 +1328,11 @@ at 2× headroom:
 | `bench_e2e_fill` | fill p99/variance per arm (W2.6, recorded) | design 01 gates |
 | `bench_e2e_repair` | p99 vs overhead per arm (W3.6, recorded) | design 02 Pareto |
 
-Nightly `bench.yml` fails on > 5% regression vs the 7-day rolling median
-(00 §11.3 stays authoritative).
+Nightly `bench.yml` records p99 against the 7-day rolling median and enforces
+the >5% failure gate only on a named reference runner (the W6.12 convention;
+00 §11.3 stays authoritative). Each sample uses measurement version 2
+(warmup + best-of-5-rounds p99) and the gate compares only same-version
+history; shared hosted runners report the delta without failing.
 
 ## 11. Risk register
 

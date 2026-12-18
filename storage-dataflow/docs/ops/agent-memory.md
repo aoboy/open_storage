@@ -171,6 +171,10 @@ If a claim here conflicts with the tree, fix this file.
 - The QG guard runs only in QG mode. Applying it in IMMEDIATE livelocks on a
   parked missing-predecessor entry (found by the randomized pacer
   differential); the Rust estimator must also be told `arc_set_mode`.
+- The nightly bench gate compares only same-measurement-version samples and
+  enforces the 5% rule only when `SDF_BENCH_REFERENCE_RUNNER` is set; shared
+  GitHub runners record the delta. The microbench uses warmup + best-of-5
+  rounds.
 - Helm chart: PDB and NetworkPolicy are opt-in values; the `helm test` hook
   pod probes `/readyz` through the Service. Rendered templates (24 resources)
   are not cluster evidence.

@@ -869,8 +869,11 @@ See `configs/prod/{wm,fluid,arc}.toml` in the repository tree (ADR-0005).
 
 - `ci.yml`: build + C unit tests + fuzz smoke (60 s each) + Python unit tests
   + mypy + integration (docker-compose) + CFFI golden-vector check.
-- `bench.yml` (nightly): fail if p99 regresses > 5% vs. the 7-day rolling
-  median.
+- `bench.yml` (nightly): records p99 against the 7-day rolling median
+  (warmup + best-of-5-rounds per sample, compared only within the same
+  measurement version); the >5% failure gate is enforced only on a named
+  reference runner, matching W6.12, while shared hosted runners record the
+  delta.
 - `golden_vectors/` is the ABI contract; changes require an ADR and a version
   bump.
 
