@@ -167,14 +167,14 @@ CI, then W6.7 S3/NVMe stand-in.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo/rpm/rpmlint | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 24/24; archive-symbol gate OK; `https-test` OK; `make rpm` (all variants) OK |
+| `make ci` with Helm/kubeconform/cargo/rpm/rpmlint | `2c716b6`, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 24/24; archive-symbol gate OK; `https-test` OK; `make rpm` (all variants) OK |
 | `SDF_HAVE_OPENSSL=ON` build + CTest | `ccb8fdb`, 2026-12-18 | 29/29 CTest including `origin_https` (valid IP/localhost, keep-alive reuse, stale reconnect, untrusted CA, hostname mismatch, expired cert, missing CA env) |
 | `SDF_HAVE_OPENSSL=ON ./scripts/test_install.sh` | `ccb8fdb`, 2026-12-18 | install leg passes (pkg-config + find_package + installed CFFI with `-lssl -lcrypto`) |
-| `make rpm` (default; `test_rpm.sh`) | this change, 2026-12-18 | `libsdf-dev-1.0.0-1.x86_64.rpm` built from staged `/usr` (RPM `/usr/lib64`), metadata/payload exact, rpmlint 0 errors/0 warnings (filtered exceptions), isolated rootfs (`rpm2cpio` + temporary `--justdb`; unprivileged), pkg-config + find_package + WM/ARC + LT/nanorq consumers pass |
-| RPM variant matrix | this change, 2026-12-18 | `SDF_USE_RUST_FOUNTAIN=ON`, `SDF_USE_RUST_ARC=ON` sidecar, `SDF_USE_RUST_ARC_PACER=ON` full swap, and `SDF_HAVE_OPENSSL=ON` all build and pass RPM isolated-rootfs consumers |
+| `make rpm` (default; `test_rpm.sh`) | `2c716b6`, 2026-12-18 | `libsdf-dev-1.0.0-1.x86_64.rpm` built from staged `/usr` (RPM `/usr/lib64`), metadata/payload exact, rpmlint 0 errors/0 warnings (filtered exceptions), isolated rootfs (`rpm2cpio` + temporary `--justdb`; unprivileged), pkg-config + find_package + WM/ARC + LT/nanorq consumers pass |
+| RPM variant matrix | `2c716b6`, 2026-12-18 | `SDF_USE_RUST_FOUNTAIN=ON`, `SDF_USE_RUST_ARC=ON` sidecar, `SDF_USE_RUST_ARC_PACER=ON` full swap, and `SDF_HAVE_OPENSSL=ON` all build and pass RPM isolated-rootfs consumers |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-18 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 12 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-18 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 4 internal symbols |
-| Consumer matrix | this change, 2026-12-18 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
+| Consumer matrix | `2c716b6`, 2026-12-18 | install + wheel + Debian + RPM pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |
