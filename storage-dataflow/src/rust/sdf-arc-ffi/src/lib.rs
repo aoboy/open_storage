@@ -757,9 +757,9 @@ use sdf_arc::ffi::arc_apply_fn;
 use sdf_arc::pacer::Pacer;
 
 /// Caller-provided pacer object: the Rust pacer plus the C apply callback.
-/// Placed with `ptr::write`; there is no destroy entry in the ABI, so the
-/// pacer's internal slab allocation lives until process exit (the C pacer
-/// owns no heap state).
+/// Placed with `ptr::write` inside memory sized by `arc_sizeof`; every dynamic
+/// array lives after this header in the same buffer, so there is no heap
+/// state to leak without a destroy entry.
 #[cfg(feature = "pacer")]
 #[repr(C)]
 struct PacerObject {
@@ -791,10 +791,13 @@ pub unsafe extern "C" fn arc_sizeof(cfg: *const arc_cfg_t) -> usize {
         if cfg.is_null() {
             return 0;
         }
-        match pacer_shape(unsafe { &*cfg }) {
-            Some(_) => std::mem::size_of::<PacerObject>(),
-            None => 0,
-        }
+        let Some((_, capacity, entry_max, _)) = pacer_shape(unsafe { &*cfg }) else {
+            return 0;
+        };
+        let head = (std::mem::size_of::<PacerObject>() + 7) & !7;
+        Pacer::arrays_size(capacity, entry_max)
+            .and_then(|arrays| head.checked_add(arrays))
+            .unwrap_or_default()
     })
 }
 
@@ -815,7 +818,9 @@ pub unsafe extern "C" fn arc_init(
         let Some((params, capacity, entry_max, batch_max)) = pacer_shape(unsafe { &*cfg }) else {
             return -EINVAL;
         };
-        match Pacer::with_batch(params, capacity, entry_max, batch_max) {
+        let head = (std::mem::size_of::<PacerObject>() + 7) & !7;
+        let arrays = unsafe { (p as *mut u8).add(head) };
+        match unsafe { Pacer::place(arrays, params, capacity, entry_max, batch_max) } {
             Ok(pacer) => {
                 unsafe {
                     ptr::write(

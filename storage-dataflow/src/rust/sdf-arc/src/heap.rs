@@ -1,13 +1,14 @@
 //! ARC release-queue ordering (W6.18 slice).
 //!
 //! Mirrors the C min-heap key: `(T_n, seq)` with submit order as the stable
-//! tie-break. Guard/deadline drain behavior and caller-owned storage are the
-//! next slice; this module only owns the ordering primitive.
+//! tie-break. The queue stores its releases in a buffer supplied at
+//! construction: an owned `Box` for the in-process users, or caller-provided
+//! bytes for the placed FFI pacer (so no allocation survives without a
+//! destroy entry).
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Release {
     pub t_n: u64,
     pub t_deadline: u64,
@@ -20,66 +21,148 @@ pub struct Release {
     pub parked: bool,
 }
 
-impl Ord for Release {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // BinaryHeap is a max-heap: reverse the key so the smallest
-        // (T_n, seq) is popped first.
-        other
-            .t_n
-            .cmp(&self.t_n)
-            .then_with(|| other.seq.cmp(&self.seq))
-    }
+fn less(a: &Release, b: &Release) -> bool {
+    (a.t_n, a.seq) < (b.t_n, b.seq)
 }
 
-impl PartialOrd for Release {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-#[derive(Debug)]
 pub struct ReleaseQueue {
-    heap: BinaryHeap<Release>,
+    ptr: *mut Release,
     capacity: usize,
+    len: usize,
+    /// Keeps owned storage alive; `None` when the caller provides the buffer.
+    _owned: Option<Box<[Release]>>,
 }
 
 impl ReleaseQueue {
     pub fn new(capacity: usize) -> Self {
+        let mut data = vec![Release::default(); capacity].into_boxed_slice();
+        let ptr = data.as_mut_ptr();
         Self {
-            heap: BinaryHeap::with_capacity(capacity),
+            ptr,
             capacity,
+            len: 0,
+            _owned: Some(data),
+        }
+    }
+
+    /// # Safety
+    /// `ptr` must point to `capacity` writable `Release` slots that outlive
+    /// this queue.
+    pub(crate) unsafe fn from_raw(ptr: *mut Release, capacity: usize) -> Self {
+        Self {
+            ptr,
+            capacity,
+            len: 0,
+            _owned: None,
+        }
+    }
+
+    fn elements(&self) -> &[Release] {
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+
+    fn elements_mut(&mut self) -> &mut [Release] {
+        unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
+    }
+
+    fn element(&self, index: usize) -> &Release {
+        unsafe { &*self.ptr.add(index) }
+    }
+
+    fn swap(&mut self, a: usize, b: usize) {
+        unsafe {
+            std::ptr::swap(self.ptr.add(a), self.ptr.add(b));
+        }
+    }
+
+    fn sift_up(&mut self, mut index: usize) {
+        while index > 0 {
+            let parent = (index - 1) / 2;
+            if less(self.element(index), self.element(parent)) {
+                self.swap(index, parent);
+                index = parent;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn sift_down(&mut self, mut index: usize) {
+        loop {
+            let left = index * 2 + 1;
+            if left >= self.len {
+                break;
+            }
+            let right = left + 1;
+            let child = if right < self.len && less(self.element(right), self.element(left)) {
+                right
+            } else {
+                left
+            };
+            if less(self.element(child), self.element(index)) {
+                self.swap(child, index);
+                index = child;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn heapify(&mut self) {
+        for index in (0..self.len / 2).rev() {
+            self.sift_down(index);
         }
     }
 
     pub fn push(&mut self, release: Release) -> Result<(), &'static str> {
-        if self.capacity == 0 || self.heap.len() >= self.capacity {
+        if self.capacity == 0 || self.len >= self.capacity {
             return Err("release queue full");
         }
-        self.heap.push(release);
+        let index = self.len;
+        unsafe {
+            *self.ptr.add(index) = release;
+        }
+        self.len += 1;
+        self.sift_up(index);
         Ok(())
     }
 
     pub fn pop(&mut self) -> Option<Release> {
-        self.heap.pop()
+        if self.len == 0 {
+            return None;
+        }
+        let top = *self.element(0);
+        self.len -= 1;
+        if self.len > 0 {
+            let last = *self.element(self.len);
+            unsafe {
+                *self.ptr = last;
+            }
+            self.sift_down(0);
+        }
+        Some(top)
     }
 
     pub fn peek_t_n(&self) -> Option<u64> {
-        self.heap.peek().map(|release| release.t_n)
+        if self.len == 0 {
+            None
+        } else {
+            Some(self.element(0).t_n)
+        }
     }
 
     pub fn len(&self) -> usize {
-        self.heap.len()
+        self.len
     }
 
     pub fn is_empty(&self) -> bool {
-        self.heap.is_empty()
+        self.len == 0
     }
 
     pub fn clear(&mut self) {
-        self.heap.clear();
+        self.len = 0;
     }
 
-    /// Pop every queued release without allocating.
     pub fn drain(&mut self) -> impl Iterator<Item = Release> + '_ {
         std::iter::from_fn(move || self.pop())
     }
@@ -87,17 +170,16 @@ impl ReleaseQueue {
     /// Re-key every queued release for immediate delivery (the kill path
     /// preserves submit order because `T_n` ties resolve on `seq`).
     pub fn flush_ready(&mut self, now_ns: u64) {
-        let mut items = std::mem::take(&mut self.heap).into_vec();
-        for release in &mut items {
+        for release in self.elements_mut() {
             release.t_n = now_ns;
             release.t_deadline = now_ns;
             release.parked = false;
         }
-        self.heap = BinaryHeap::from(items);
+        self.heapify();
     }
 
     pub fn min_predecessor_t_n(&self, block_n: u64) -> Option<u64> {
-        self.heap
+        self.elements()
             .iter()
             .filter(|release| release.block_n + 1 == block_n)
             .map(|release| release.t_n)
@@ -105,17 +187,30 @@ impl ReleaseQueue {
     }
 
     pub fn wake_successor(&mut self, block_n: u64, now_ns: u64) -> bool {
-        let mut items = std::mem::take(&mut self.heap).into_vec();
         let mut woken = false;
-        for release in &mut items {
+        for release in self.elements_mut() {
             if release.block_n == block_n && release.parked && release.t_n > now_ns {
                 release.t_n = now_ns;
                 release.parked = false;
                 woken = true;
             }
         }
-        self.heap = BinaryHeap::from(items);
+        if woken {
+            self.heapify();
+        }
         woken
+    }
+}
+
+impl Ord for Release {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.t_n, self.seq).cmp(&(other.t_n, other.seq))
+    }
+}
+
+impl PartialOrd for Release {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 

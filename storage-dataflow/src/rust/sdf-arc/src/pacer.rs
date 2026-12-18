@@ -2,10 +2,12 @@
 //!
 //! Owns caller payload storage and invokes an apply callback exactly once per
 //! released entry. Storage is allocated at construction and reused, so the
-//! submit/apply path never allocates. The C pacer remains the default; this is
-//! the Rust shape the FFI adapter and the Rust sidecar wrap.
+//! submit/apply path never allocates. The pacer is either owned (boxed arrays
+//! plus a boxed release queue) or placed into caller-provided bytes sized by
+//! [`Pacer::arrays_size`] — the placed form has no destroy entry, so every
+//! dynamic array must live in that buffer.
 
-use crate::heap::Release;
+use crate::heap::{Release, ReleaseQueue};
 use crate::scheduler::{Scheduler, SchedulerStats};
 use crate::{ArcMode, ArcParams, Schedule};
 
@@ -14,20 +16,38 @@ fn valid_capacity(capacity: usize) -> bool {
     capacity >= 2 && capacity.is_power_of_two()
 }
 
+fn align_up(value: usize, align: usize) -> usize {
+    (value + (align - 1)) & !(align - 1)
+}
+
+/// Boxed storage kept alive by an owned pacer; `None` for placed pacers.
+#[derive(Default)]
+struct OwnedPacer {
+    _slots: Option<Box<[u8]>>,
+    _lens: Option<Box<[u32]>>,
+    _used: Option<Box<[u8]>>,
+    _free: Option<Box<[u32]>>,
+    _block_slots: Option<Box<[u32]>>,
+}
+
 pub struct Pacer {
     scheduler: Scheduler,
-    /// Entry bytes per slot (`entry_max` bytes each), allocated once.
-    slots: Vec<Box<[u8]>>,
-    lens: Vec<usize>,
-    used: Vec<bool>,
-    free: Vec<u32>,
-    /// Slot for a block, indexed by `block_n % capacity` (at most
-    /// `capacity` blocks are in flight, so entries cannot collide).
-    block_slots: Vec<u32>,
+    slots: *mut u8,
+    lens: *mut u32,
+    used: *mut u8,
+    free: *mut u32,
+    free_len: usize,
+    block_slots: *mut u32,
     entry_max: usize,
     capacity: usize,
     batch_max: usize,
+    _owned: OwnedPacer,
 }
+
+// SAFETY: the raw pointers only reference storage owned by this pacer (boxed
+// arrays or caller bytes that outlive it). Access requires `&mut self`, so
+// moving the pacer between threads cannot alias an active borrow.
+unsafe impl Send for Pacer {}
 
 impl Pacer {
     pub fn new(params: ArcParams, capacity: usize, entry_max: usize) -> Result<Self, &'static str> {
@@ -46,41 +66,150 @@ impl Pacer {
         if entry_max == 0 {
             return Err("entry_max must be positive");
         }
-        let mut free = (0..capacity as u32).rev().collect::<Vec<_>>();
-        free.shrink_to_fit();
+        let slab_bytes = capacity
+            .checked_mul(entry_max)
+            .ok_or("configuration too large")?;
+        let mut slots = vec![0u8; slab_bytes].into_boxed_slice();
+        let slots_ptr = slots.as_mut_ptr();
+        let mut lens = vec![0u32; capacity].into_boxed_slice();
+        let lens_ptr = lens.as_mut_ptr();
+        let mut used = vec![0u8; capacity].into_boxed_slice();
+        let used_ptr = used.as_mut_ptr();
+        let mut free = (0..capacity as u32)
+            .rev()
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        let free_ptr = free.as_mut_ptr();
+        let mut block_slots = vec![u32::MAX; capacity].into_boxed_slice();
+        let blocks_ptr = block_slots.as_mut_ptr();
+        let scheduler = Scheduler::new(params, capacity)?;
         Ok(Self {
-            scheduler: Scheduler::new(params, capacity)?,
-            slots: (0..capacity)
-                .map(|_| vec![0u8; entry_max].into_boxed_slice())
-                .collect(),
-            lens: vec![0; capacity],
-            used: vec![false; capacity],
-            free,
-            block_slots: vec![u32::MAX; capacity],
+            scheduler,
+            slots: slots_ptr,
+            lens: lens_ptr,
+            used: used_ptr,
+            free: free_ptr,
+            free_len: capacity,
+            block_slots: blocks_ptr,
             entry_max,
             capacity,
             batch_max: if batch_max == 0 { 64 } else { batch_max },
+            _owned: OwnedPacer {
+                _slots: Some(slots),
+                _lens: Some(lens),
+                _used: Some(used),
+                _free: Some(free),
+                _block_slots: Some(block_slots),
+            },
         })
+    }
+
+    /// Bytes of dynamic storage a placed pacer needs after its own state.
+    pub fn arrays_size(capacity: usize, entry_max: usize) -> Option<usize> {
+        let mut offset = capacity.checked_mul(std::mem::size_of::<Release>())?;
+        offset = offset.checked_add(capacity.checked_mul(entry_max)?)?;
+        offset = align_up(offset, 4);
+        offset = offset.checked_add(capacity.checked_mul(std::mem::size_of::<u32>())?)?;
+        offset = offset.checked_add(capacity)?;
+        offset = align_up(offset, 4);
+        offset = offset.checked_add(capacity.checked_mul(std::mem::size_of::<u32>())?)?;
+        offset = offset.checked_add(capacity.checked_mul(std::mem::size_of::<u32>())?)?;
+        Some(align_up(offset, 8))
+    }
+
+    /// # Safety
+    /// `arrays` must point to `arrays_size(capacity, entry_max)` writable bytes,
+    /// aligned to 8, that outlive the returned pacer. The buffer is not freed
+    /// by the pacer; the caller owns it and never initializes it twice.
+    pub unsafe fn place(
+        arrays: *mut u8,
+        params: ArcParams,
+        capacity: usize,
+        entry_max: usize,
+        batch_max: usize,
+    ) -> Result<Self, &'static str> {
+        if !valid_capacity(capacity) {
+            return Err("capacity must be a power of two >= 2");
+        }
+        if entry_max == 0 {
+            return Err("entry_max must be positive");
+        }
+        Self::arrays_size(capacity, entry_max).ok_or("configuration too large")?;
+        // SAFETY: the caller guarantees the buffer size, alignment, and lifetime.
+        unsafe {
+            let mut offset = capacity * std::mem::size_of::<Release>();
+            let heap_ptr = arrays as *mut Release;
+            let slots_ptr = arrays.add(offset);
+            offset += capacity * entry_max;
+            offset = align_up(offset, 4);
+            let lens_ptr = arrays.add(offset) as *mut u32;
+            offset += capacity * std::mem::size_of::<u32>();
+            let used_ptr = arrays.add(offset);
+            offset += capacity;
+            offset = align_up(offset, 4);
+            let free_ptr = arrays.add(offset) as *mut u32;
+            offset += capacity * std::mem::size_of::<u32>();
+            let blocks_ptr = arrays.add(offset) as *mut u32;
+
+            for index in 0..capacity {
+                *lens_ptr.add(index) = 0;
+                *used_ptr.add(index) = 0;
+                *free_ptr.add(index) = (capacity - 1 - index) as u32;
+                *blocks_ptr.add(index) = u32::MAX;
+            }
+            let queue = ReleaseQueue::from_raw(heap_ptr, capacity);
+            let scheduler = Scheduler::with_queue(params, queue)?;
+            Ok(Self {
+                scheduler,
+                slots: slots_ptr,
+                lens: lens_ptr,
+                used: used_ptr,
+                free: free_ptr,
+                free_len: capacity,
+                block_slots: blocks_ptr,
+                entry_max,
+                capacity,
+                batch_max: if batch_max == 0 { 64 } else { batch_max },
+                _owned: OwnedPacer::default(),
+            })
+        }
     }
 
     pub fn submit(&mut self, entry: &[u8], s_n: u64, a_n: u64) -> Result<Schedule, &'static str> {
         if entry.len() > self.entry_max {
             return Err("entry too large");
         }
-        let slot = self.free.pop().ok_or("slab full")?;
-        let index = slot as usize;
+        if self.free_len == 0 {
+            return Err("slab full");
+        }
+        self.free_len -= 1;
+        let slot = unsafe { *self.free.add(self.free_len) } as usize;
         let len = entry.len();
-        self.slots[index][..len].copy_from_slice(entry);
-        self.lens[index] = len;
-        self.used[index] = true;
-        match self.scheduler.submit_with_slot(s_n, a_n, len, slot) {
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                entry.as_ptr(),
+                self.slots.add(slot * self.entry_max),
+                len,
+            );
+            *self.lens.add(slot) = len as u32;
+            *self.used.add(slot) = 1;
+        }
+        match self.scheduler.submit_with_slot(s_n, a_n, len, slot as u32) {
             Ok(schedule) => {
-                self.block_slots[schedule.block_n as usize % self.capacity] = slot;
+                let index = schedule.block_n as usize % self.capacity;
+                unsafe {
+                    *self.block_slots.add(index) = slot as u32;
+                }
                 Ok(schedule)
             }
             Err(error) => {
-                self.used[index] = false;
-                self.free.push(slot);
+                unsafe {
+                    *self.used.add(slot) = 0;
+                }
+                self.free_len += 1;
+                unsafe {
+                    *self.free.add(self.free_len - 1) = slot as u32;
+                }
                 Err(error)
             }
         }
@@ -94,12 +223,16 @@ impl Pacer {
         apply: &mut impl FnMut(&[u8]),
     ) -> Result<(), &'static str> {
         let index = block_n as usize % self.capacity;
-        let slot = self.block_slots[index];
-        if slot == u32::MAX || !self.used[slot as usize] {
+        let slot = unsafe { *self.block_slots.add(index) };
+        if slot == u32::MAX || unsafe { *self.used.add(slot as usize) } == 0 {
             return Err("unknown block");
         }
-        let index = slot as usize;
-        apply(&self.slots[index][..self.lens[index]]);
+        let slot = slot as usize;
+        let len = unsafe { *self.lens.add(slot) } as usize;
+        // SAFETY: `used[slot]` is set and the slot bytes were copied at submit.
+        let bytes =
+            unsafe { std::slice::from_raw_parts(self.slots.add(slot * self.entry_max), len) };
+        apply(bytes);
         Ok(())
     }
 
@@ -111,23 +244,30 @@ impl Pacer {
         now_ns: u64,
         apply: &mut impl FnMut(&[u8], &Release, u64),
     ) -> Result<usize, &'static str> {
-        let Self {
-            scheduler,
-            slots,
-            lens,
-            used,
-            free,
-            batch_max,
-            ..
-        } = self;
+        let slots = self.slots;
+        let lens = self.lens;
+        let used = self.used;
+        let free = self.free;
+        let free_len = &mut self.free_len;
+        let entry_max = self.entry_max;
+        let batch_max = self.batch_max;
         let mut total = 0usize;
-        while total < *batch_max {
-            let released = scheduler.drain_with(now_ns, usize::MAX, &mut |release| {
-                let slot = release.slot as usize;
-                apply(&slots[slot][..lens[slot]], &release, now_ns);
-                used[slot] = false;
-                free.push(release.slot);
-            })?;
+        while total < batch_max {
+            let released = self
+                .scheduler
+                .drain_with(now_ns, usize::MAX, &mut |release| {
+                    let slot = release.slot as usize;
+                    let len = unsafe { *lens.add(slot) } as usize;
+                    // SAFETY: the slot is live until this callback returns.
+                    let bytes =
+                        unsafe { std::slice::from_raw_parts(slots.add(slot * entry_max), len) };
+                    apply(bytes, &release, now_ns);
+                    unsafe {
+                        *used.add(slot) = 0;
+                        *free.add(*free_len) = release.slot;
+                    }
+                    *free_len += 1;
+                })?;
             if released == 0 {
                 break;
             }
@@ -138,15 +278,15 @@ impl Pacer {
 
     /// Drop the queued schedule without applying it and release the slots.
     pub fn discard_all(&mut self) {
-        let Self {
-            scheduler,
-            used,
-            free,
-            ..
-        } = self;
-        scheduler.discard_with(&mut |release| {
-            used[release.slot as usize] = false;
-            free.push(release.slot);
+        let used = self.used;
+        let free = self.free;
+        let free_len = &mut self.free_len;
+        self.scheduler.discard_with(&mut |release| {
+            unsafe {
+                *used.add(release.slot as usize) = 0;
+                *free.add(*free_len) = release.slot;
+            }
+            *free_len += 1;
         });
     }
 
@@ -185,7 +325,7 @@ impl Pacer {
     }
 
     pub fn free_slots(&self) -> usize {
-        self.free.len()
+        self.free_len
     }
 
     pub fn in_flight(&self) -> usize {
@@ -224,9 +364,6 @@ mod tests {
 
     #[test]
     fn poll_batch_matches_the_c_drain() {
-        // The C arc_poll bounds drain PASSES, and one pass releases every
-        // due entry (arc_drain is unbounded), so a batch of two still
-        // releases the whole due set in one call.
         let mut pacer = Pacer::with_batch(ArcParams::default(), 8, 16, 2).unwrap();
         for index in 0..5u64 {
             pacer.submit(b"x", 0, index).unwrap();
@@ -261,7 +398,6 @@ mod tests {
                 .unwrap(),
             0
         );
-        // The slot bytes are reusable after a discard.
         pacer.submit(b"c", 0, 2).unwrap();
         assert_eq!(
             pacer
@@ -292,5 +428,35 @@ mod tests {
         assert!(Pacer::new(ArcParams::default(), 0, 4).is_err());
         assert!(Pacer::new(ArcParams::default(), 1, 4).is_err());
         assert!(Pacer::new(ArcParams::default(), 3, 4).is_err());
+    }
+
+    #[test]
+    fn placed_pacer_uses_only_caller_memory() {
+        let capacity = 4;
+        let entry_max = 16;
+        let size = Pacer::arrays_size(capacity, entry_max).unwrap();
+        let mut arena = vec![0u64; size / 8];
+        let mut pacer = unsafe {
+            Pacer::place(
+                arena.as_mut_ptr() as *mut u8,
+                ArcParams::default(),
+                capacity,
+                entry_max,
+                0,
+            )
+            .unwrap()
+        };
+        pacer.submit(b"placed", 0, 0).unwrap();
+        pacer.submit(b"x", 0, 1).unwrap();
+        let mut seen = Vec::new();
+        assert_eq!(
+            pacer
+                .apply_due(60_000_000, &mut |bytes, _, _| seen.push(bytes.to_vec()))
+                .unwrap(),
+            2
+        );
+        assert_eq!(seen, vec![b"placed".to_vec(), b"x".to_vec()]);
+        assert_eq!(pacer.free_slots(), capacity);
+        assert_eq!(pacer.stats().releases, 2);
     }
 }

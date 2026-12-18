@@ -1,6 +1,6 @@
 # Agent memory — current state
 
-As of 2026-12-18 · current code/evidence change: randomized ARC sidecar differential
+As of 2026-12-18 · current code/evidence change: caller-memory pacer placement
 Last full local gate: 2026-12-18 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
@@ -18,6 +18,10 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Caller-memory pacer placement: the release heap (custom min-heap over a raw
+  slice), slab, bookkeeping and free stack live in the `arc_sizeof()` buffer;
+  the owned pacer uses boxes with the same core. ASan leak detection is now
+  enabled and clean; 42 crate tests.
 - Sidecar differential: `arc_sidecar_set_clock` test seam + 6 seeded scenarios
   (3,330 lines) compare ops, applies, shadow records, stats and renderer text
   identically. C sidecar ingest uses the seam clock via `arc_submit_at`.
@@ -40,8 +44,8 @@ both-variant consumer matrix and the comparison window.
 - Hosted rust-seam now installs pytest and allows 45 minutes; the variant
   Python leg skips cleanly when pytest is absent, like the rest of the gate.
 - Variant sanitizers: `test_rust_arc_sanitize.sh` runs C ASan+UBSan and TSan on
-  the full Rust pacer+sidecar (27/27 each). Rust is uninstrumented; leaks are disabled
-  because the pacer has no destroy entry.
+  the full Rust pacer+sidecar (27/27 each) with leak detection enabled. Rust is
+  uninstrumented.
 - Comparison window: `make bench-arc-paired` builds `bench_arc` against both
   pacers, requires matching release counts, and records per-iteration
   ns/block; `make bench` also records it when cargo exists. Local medians vary
@@ -118,7 +122,7 @@ both-variant consumer matrix and the comparison window.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 41/41 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 42/42 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-18 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 12 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-18 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 4 internal symbols |
 | Consumer matrix | this change, 2026-12-18 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |

@@ -2166,9 +2166,11 @@ both pacers and diffs the parameter traces. The C suite still pins it off.
 A feature-gated panic probe calls an export that panics and verifies the
 wrapper returns the error code and the singleton stays usable; this caught and
 fixed the panic path returning `+EINVAL` instead of `-EINVAL`. The full swap
-also runs under C ASan+UBSan and TSan (the Rust staticlib is not
-instrumented; leak detection is off because the caller-placed Rust pacer has
-no destroy entry). A paired ARC benchmark (`make bench-arc-paired`, also recorded by `make
+also runs under C ASan+UBSan and TSan with leak detection enabled (the Rust
+staticlib is not instrumented). The Rust pacer places all of its dynamic
+storage — release heap, slab, bookkeeping — inside the caller's
+`arc_sizeof()` buffer, so there is no heap state to leak without a destroy
+entry. A paired ARC benchmark (`make bench-arc-paired`, also recorded by `make
 bench` when cargo exists) runs the same `bench_arc` workloads in both arms, requires matching release counts, and records local
 medians; the W6.12 gate still needs a named reference runner and seven
 retained samples; `bench_arc_paired_history.py` enforces that label and sample

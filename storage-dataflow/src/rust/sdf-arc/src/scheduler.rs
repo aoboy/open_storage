@@ -46,11 +46,17 @@ impl Scheduler {
         if capacity == 0 {
             return Err("capacity must be positive");
         }
+        Self::with_queue(params, ReleaseQueue::new(capacity))
+    }
+
+    /// Build a scheduler whose release queue points into caller-provided
+    /// storage (W6.18 caller-memory placement).
+    pub(crate) fn with_queue(params: ArcParams, queue: ReleaseQueue) -> Result<Self, &'static str> {
         let mode = params.mode;
         Ok(Self {
             params,
             estimator: OffsetEstimator::new(params)?,
-            queue: ReleaseQueue::new(capacity),
+            queue,
             mode,
             last_released_n: 0,
             order_initialized: false,
