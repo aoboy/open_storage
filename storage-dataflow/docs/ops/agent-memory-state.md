@@ -6,15 +6,17 @@ Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
 ## Focus
 
-W6.18 opt-in Rust ARC. The estimator, release queue, QG guard/deadline drain,
-release statistics, slab/callback storage, shadow/live/killed sidecar modes,
-public-ABI declaration seam (20 functions), C/Rust layout gate, archive-symbol
-gate, the Rust sidecar pump/flip/retention/shadow-record state machine, and the
-13-symbol Rust sidecar FFI (renderer, shared endpoint, singleton, panic
-containment) have landed. `SDF_USE_RUST_ARC=ON` swaps the sidecar and passes
-the C suite; the C pacer is retained. Next: the seven pacer FFI exports
-(auto-parameter/budget/delta-clamp counters, caller-memory placement), then the
-both-variant consumer matrix and the comparison window.
+W6.18 opt-in Rust ARC and W6.15 TLS are implemented and locally verified; the
+remaining W6.18 gate is external evidence (hosted matrix at a recorded revision
+and seven named-runner paired samples). Both Rust ARC swaps are complete and
+opt-in: `SDF_USE_RUST_ARC=ON` swaps the sidecar with the C pacer retained;
+adding `SDF_USE_RUST_ARC_PACER=ON` swaps the full public surface (20 pacer+sidecar
+exports, caller-memory placement, auto-parameter/QG/livelock differentials,
+lock-free SPSC ingress, panic containment). They pass CTest, e2e, per-variant
+Python, sanitizers, installed consumers, and differentials. C remains the
+default per ADR-0010/ADR-0011. W6.15 HTTPS is opt-in behind
+`SDF_HAVE_OPENSSL=ON` (default OFF, fail-closed). Next: push and observe hosted
+CI, then W6.17 RPM/cluster or W6.7 S3/NVMe stand-in.
 
 ## Recently landed
 
@@ -120,9 +122,10 @@ both-variant consumer matrix and the comparison window.
 
 ## Open / blocked
 
-- W6.18: the sidecar half of the swap is green; the seven pacer exports,
-  both-variant Python/e2e/fuzz/installed-consumer legs, and the comparison
-  window remain. C remains the default.
+- W6.18: implementation, both swaps, differentials, sanitizers, consumer matrix,
+  and comparison-window recording are complete. External evidence remains:
+  hosted CI matrix at the recorded revision and seven named-runner paired
+  samples. C remains the default (ADR-0011).
 - Graphify: optional local tool; no controlled A/B on representative tasks,
   and cross-language CFFI/Rust-FFI edges are absent. Do not make it mandatory
   or cite it as evidence.
@@ -130,8 +133,9 @@ both-variant consumer matrix and the comparison window.
   need elapsed runs; the local redirect fix is not hosted evidence.
 - W6.12: stable named reference runner and seven retained paired samples.
 - W6.13: revisit only after W6.11/W6.12 evidence; the C default is retained.
-- W6.15: TLS/CA/cert-failure and stable transport baselines need TLS support
-  and a named runner.
+- W6.15: local TLS/CA/cert-failure tests via `SDF_HAVE_OPENSSL=ON` pass;
+  remaining are hosted TLS evidence, stable named-runner transport baselines,
+  and production-network validation.
 - W6.16: hosted Rust-ON wheel leg not executed yet.
 - W6.17: RPM target distro/`rpmbuild`, Helm cluster, readiness/rollback
   evidence.
@@ -142,7 +146,9 @@ both-variant consumer matrix and the comparison window.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `make ci` with Helm/kubeconform/cargo | `ccb8fdb`, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 24/24; archive-symbol gate OK; `https-test` OK |
+| `SDF_HAVE_OPENSSL=ON` build + CTest | `ccb8fdb`, 2026-12-18 | 29/29 CTest including `origin_https` (valid IP/localhost, keep-alive reuse, stale reconnect, untrusted CA, hostname mismatch, expired cert, missing CA env) |
+| `SDF_HAVE_OPENSSL=ON ./scripts/test_install.sh` | `ccb8fdb`, 2026-12-18 | install leg passes (pkg-config + find_package + installed CFFI with `-lssl -lcrypto`) |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-18 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 12 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-18 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 4 internal symbols |
 | Consumer matrix | this change, 2026-12-18 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
