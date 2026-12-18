@@ -15,4 +15,9 @@ The local gate runs `helm lint --strict`, renders default plus dev/staging/prod 
 still needs an available kind/cluster plus a real image and environment
 ConfigMap before readiness, rollback, or control-operation claims are made.
 
-RPM packaging and a named target distro remain separate W6.17 work.
+Uninstall with `helm uninstall sdf -n sdf`; delete a dedicated ConfigMap
+separately if it belongs to this release. See `sdf/README.md`.
+
+RPM packaging lives under [`../rpm/`](../rpm/) and its local leg is
+`scripts/test_rpm.sh`; target EL9 build/install and cluster deployment remain
+external evidence.

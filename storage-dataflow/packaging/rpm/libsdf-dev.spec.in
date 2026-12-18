@@ -1,0 +1,53 @@
+# RPM spec for the Storage Dataflow Stack development payload (W6.17).
+#
+# Version is substituted from include/sdf/version.h by scripts/build_rpm.sh;
+# the buildroot is filled from the same staged /usr DESTDIR install surface as
+# the Debian package (scripts/build_deb.sh). Keep the spec compatible with RPM
+# 4.16 (RHEL 9 / Rocky Linux 9) even when built on a newer host rpmbuild.
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+
+Name:           libsdf-dev
+Version:        @SDF_VERSION@
+Release:        1%{?dist}
+Summary:        Storage Dataflow Stack headers and static libraries
+License:        LicenseRef-Proprietary
+URL:            https://github.com/aoboy/open_storage
+Group:          Development/Libraries
+Packager:       storage-dataflow maintainers
+
+AutoReqProv:    no
+
+%description
+C core for the seeded Whack-a-Mole dispatch, FLUID/fountain repair and ARC
+release pacing (plan prompt W6.17): public headers under /usr/include/sdf,
+static archives (libsdf_*.a plus the vendored libnanorq.a), pkg-config files
+and the CMake find_package(sdf) config. This is a development payload only:
+no shared library, no scriptlets, no runtime dependencies, and no Python
+control plane (the wheel remains a separate artifact). Version is substituted
+from include/sdf/version.h by scripts/build_rpm.sh — do not edit it here.
+
+%install
+install -d "%{buildroot}"
+cp -a "%{sdf_stage}/." "%{buildroot}/"
+
+%files
+%defattr(-,root,root,-)
+%{_includedir}/sdf
+%{_libdir}/libsdf_common.a
+%{_libdir}/libsdf_origin.a
+%{_libdir}/libsdf_origin_loopback.a
+%{_libdir}/libsdf_origin_http.a
+%{_libdir}/libsdf_origin_registry.a
+%{_libdir}/libsdf_wm.a
+%{_libdir}/libsdf_fountain.a
+%{_libdir}/libsdf_fluid.a
+%{_libdir}/libsdf_arc.a
+%{_libdir}/libnanorq.a
+%{_libdir}/pkgconfig
+%{_libdir}/cmake/sdf
+
+%changelog
+* Fri Dec 18 2026 storage-dataflow maintainers - @SDF_VERSION@-1
+- Development package built from the staged /usr payload.

@@ -1,0 +1,16 @@
+# rpmlint policy for the libsdf-dev RPM development payload.
+#
+# The package intentionally ships static archives and headers under the
+# Debian-compatible package name libsdf-dev (no package-name fork), has no
+# debuginfo subpackage (brp/debug_package are disabled to keep the archives
+# byte-identical to the staged DESTDIR payload), is unsigned by the local
+# artifact gate, and uses the proprietary SPDX reference license.
+Filters = [
+    "E: static-library-without-debuginfo",
+    "E: spelling-error",
+    "E: outside-libdir-files",
+    "E: no-signature",
+    "E: no-dependency-on",
+    "W: invalid-license",
+    "W: devel-file-in-non-devel-package",
+]

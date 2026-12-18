@@ -119,5 +119,6 @@ ctest --test-dir "$ASAN" --output-on-failure
 # caller-specific link line may leak into any installed consumer surface.
 SDF_USE_RUST_FOUNTAIN=ON ./scripts/test_install.sh
 SDF_USE_RUST_FOUNTAIN=ON ./scripts/test_deb.sh
+SDF_USE_RUST_FOUNTAIN=ON ./scripts/test_rpm.sh
 
-echo "test_rust_fountain: OK (C/Rust 28/28 each, identical 1,410 goldens, symbols exact, Rust ASan+UBSan, install + deb)"
+echo "test_rust_fountain: OK (C/Rust 28/28 each, identical 1,410 goldens, symbols exact, Rust ASan+UBSan, install + deb + rpm)"

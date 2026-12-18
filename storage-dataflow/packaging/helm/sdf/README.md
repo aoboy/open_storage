@@ -70,6 +70,19 @@ The Deployment uses `Recreate` by default so two control-plane writers never
 run concurrently. Change `strategyType` only with a reviewed coordination
 plan.
 
+## Uninstall
+
+```sh
+helm uninstall sdf -n sdf
+# If this release owns a dedicated ConfigMap, remove it separately:
+kubectl -n sdf delete configmap sdf-config-dev
+```
+
+Uninstall removes the chart-managed Deployment, Service, test hook, and any
+enabled PDB/NetworkPolicy. It does not delete the mounted ConfigMap; remove
+that separately only when it belongs to this release. Local template success
+is not cluster evidence.
+
 ## Validation
 
 ```sh
@@ -87,6 +100,7 @@ control-operation evidence.
 ## Boundaries
 
 - The chart deploys no data-plane sidecar and no S3/NVMe-peer driver.
-- RPM packaging and a named target distro remain separate W6.17 work.
+- RPM packaging and target EL9 build/install evidence are tracked in
+  `../../rpm/README.md`; this chart does not deploy the RPM package.
 - No production image registry, endpoint, or measured-optimal knob is baked
   into the defaults.

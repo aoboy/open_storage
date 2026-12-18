@@ -14,4 +14,5 @@ scripts, no runtime dependencies. The install prefix is `/usr`; the test
 leg installs into an isolated rootfs with `dpkg --root` and compiles
 `tools/install_hello.c` against the payload via pkg-config's sysroot.
 
-`rpm` and `helm` remain placeholders (see their READMEs).
+`helm` and `rpm` live under `packaging/helm` and `packaging/rpm` (their
+gates are `scripts/test_helm.sh` and `scripts/test_rpm.sh`).

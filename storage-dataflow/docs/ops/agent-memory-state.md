@@ -1,6 +1,6 @@
 # Agent memory — current state
 
-As of 2026-12-18 · current code/evidence change: W6.15 HTTPS origin (OpenSSL)
+As of 2026-12-18 · current code/evidence change: W6.17 RPM package (local host rpmbuild)
 Last full local gate: 2026-12-18 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
@@ -15,11 +15,29 @@ exports, caller-memory placement, auto-parameter/QG/livelock differentials,
 lock-free SPSC ingress, panic containment). They pass CTest, e2e, per-variant
 Python, sanitizers, installed consumers, and differentials. C remains the
 default per ADR-0010/ADR-0011. W6.15 HTTPS is opt-in behind
-`SDF_HAVE_OPENSSL=ON` (default OFF, fail-closed). Next: push and observe hosted
-CI, then W6.17 RPM/cluster or W6.7 S3/NVMe stand-in.
+`SDF_HAVE_OPENSSL=ON` (default OFF, fail-closed). W6.17 RPM packaging is now
+implemented locally (EL9/Rocky 9 target documented; host rpmbuild tested in an
+isolated rootfs). Next: EL9/chroot and Helm cluster evidence, push to run hosted
+CI, then W6.7 S3/NVMe stand-in.
 
 ## Recently landed
 
+- W6.17 RPM: `packaging/rpm/libsdf-dev.spec.in` (RPM 4.16-compatible EL9/Rocky 9
+  x86_64 target) + `scripts/build_rpm.sh` build the same staged `/usr` payload
+  as Debian with the RPM libdir (`/usr/lib64`); version derives from
+  `include/sdf/version.h`; no scriptlets/external runtime requires; rpmlint
+  config filters documented static-dev-payload policy exceptions.
+  `scripts/test_rpm.sh` verifies metadata/payload coverage, registers in a
+  temporary rpmdb, installs into an isolated rootfs (`rpm --root` under root;
+  unprivileged fallback uses verified `rpm2cpio` extraction), and compiles/runs
+  WM/ARC (`install_hello.c`), LT/nanorq (`test_fe_codec.c`) and
+  `find_package(sdf)` consumers against only that payload. Wired into `make ci`
+  and CI install/rust-seam legs; Rust LT and both ARC consumer matrices pass.
+  Verified locally across default, `SDF_USE_RUST_FOUNTAIN=ON`,
+  `SDF_USE_RUST_ARC=ON` (sidecar), `SDF_USE_RUST_ARC_PACER=ON` (full swap), and
+  `SDF_HAVE_OPENSSL=ON`; rpmlint clean with the repo config. Target EL9 real
+  build/install/dnf evidence and Helm cluster evidence remain external; root
+  `rpm --root` transaction was not executed in this unprivileged sandbox.
 - W6.15 HTTPS: POSIX HTTP driver supports `https://` when built with
   `SDF_HAVE_OPENSSL=ON` (default OFF, fail-closed): OpenSSL TLS 1.2+, peer-chain
   + hostname/IP verification, CA via `SSL_CERT_FILE`/`SSL_CERT_DIR`, no
@@ -137,8 +155,11 @@ CI, then W6.17 RPM/cluster or W6.7 S3/NVMe stand-in.
   remaining are hosted TLS evidence, stable named-runner transport baselines,
   and production-network validation.
 - W6.16: hosted Rust-ON wheel leg not executed yet.
-- W6.17: RPM target distro/`rpmbuild`, Helm cluster, readiness/rollback
-  evidence.
+- W6.17: RPM local build/isolated-rootfs consumer leg is green; remaining
+  external evidence is an authoritative EL9/Rocky 9 `rpmbuild` 4.16 + `dnf`
+  install/upgrade/rollback test (and direct `rpm --root` transaction under
+  root) plus Helm cluster readiness/control-operation/rollback evidence with a
+  real image and ConfigMap.
 - W6.7: S3/NVMe-peer endpoint or stand-in decision.
 - W6.14: hosted Grafana import not claimed (local fixtures only).
 
@@ -146,9 +167,11 @@ CI, then W6.17 RPM/cluster or W6.7 S3/NVMe stand-in.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | `ccb8fdb`, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 24/24; archive-symbol gate OK; `https-test` OK |
+| `make ci` with Helm/kubeconform/cargo/rpm/rpmlint | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 131/131 Python, 42/42 Rust ARC, 1,410 parity; Helm 24/24; archive-symbol gate OK; `https-test` OK; `make rpm` (all variants) OK |
 | `SDF_HAVE_OPENSSL=ON` build + CTest | `ccb8fdb`, 2026-12-18 | 29/29 CTest including `origin_https` (valid IP/localhost, keep-alive reuse, stale reconnect, untrusted CA, hostname mismatch, expired cert, missing CA env) |
 | `SDF_HAVE_OPENSSL=ON ./scripts/test_install.sh` | `ccb8fdb`, 2026-12-18 | install leg passes (pkg-config + find_package + installed CFFI with `-lssl -lcrypto`) |
+| `make rpm` (default; `test_rpm.sh`) | this change, 2026-12-18 | `libsdf-dev-1.0.0-1.x86_64.rpm` built from staged `/usr` (RPM `/usr/lib64`), metadata/payload exact, rpmlint 0 errors/0 warnings (filtered exceptions), isolated rootfs (`rpm2cpio` + temporary `--justdb`; unprivileged), pkg-config + find_package + WM/ARC + LT/nanorq consumers pass |
+| RPM variant matrix | this change, 2026-12-18 | `SDF_USE_RUST_FOUNTAIN=ON`, `SDF_USE_RUST_ARC=ON` sidecar, `SDF_USE_RUST_ARC_PACER=ON` full swap, and `SDF_HAVE_OPENSSL=ON` all build and pass RPM isolated-rootfs consumers |
 | `SDF_USE_RUST_ARC=ON` | this change, 2026-12-18 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 12 internal symbols; C ABI probe |
 | `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-18 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 4 internal symbols |
 | Consumer matrix | this change, 2026-12-18 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |

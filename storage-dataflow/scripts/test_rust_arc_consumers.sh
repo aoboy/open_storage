@@ -16,6 +16,7 @@ for variant in "ON OFF sidecar" "ON ON pacer+sidecar"; do
     "$ROOT/scripts/test_install.sh"
     "$ROOT/scripts/test_wheel.sh"
     "$ROOT/scripts/test_deb.sh"
+    "$ROOT/scripts/test_rpm.sh"
 done
 unset SDF_USE_RUST_ARC SDF_USE_RUST_ARC_PACER
-echo "test_rust_arc_consumers: OK (install + wheel + debian for sidecar-only and full swap)"
+echo "test_rust_arc_consumers: OK (install + wheel + debian + rpm for sidecar-only and full swap)"

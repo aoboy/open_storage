@@ -2103,8 +2103,18 @@ hook that probes `/readyz` through the Service were added, and the local test
 asserts their presence per environment and the `minAvailable` PDB arm. `make
 helm` passes Helm 4.3.2 lint/rendering and kubeconform schema validation (24
 resources across five renders), and ci.yml has a pinned-Helm/kubeconform job
-that uploads the rendered manifests. RPM packaging and cluster deployment
-remain blocked on a named target distro and test cluster.
+that uploads the rendered manifests. The RPM development package now exists
+with an EL9/Rocky 9 x86_64 target documented in `packaging/rpm/README.md`:
+`packaging/rpm/libsdf-dev.spec.in` (rpmbuild 4.16-compatible) and
+`scripts/build_rpm.sh` build from the same staged `/usr` payload as Debian
+using the RPM libdir (`/usr/lib64`), and `scripts/test_rpm.sh` verifies
+metadata/payload, installs into an isolated rootfs, and compiles/runs the
+external WM/ARC and LT/nanorq consumers plus `find_package(sdf)` against only
+that payload. `make rpm` joins `make ci`, the CI install/rust-seam legs, and
+the Rust LT/both ARC variant consumer matrices. Local evidence uses the host
+rpmbuild (and reports root `rpm --root` vs unprivileged `rpm2cpio` extraction);
+authoritative EL9 build/dnf evidence and cluster deployment remain blocked on
+an EL9 environment and test cluster.
 
 **Objective:** replace the RPM and Helm placeholders with tested distribution
 artifacts while preserving the existing static-library surface and the rule

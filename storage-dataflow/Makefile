@@ -1,4 +1,4 @@
-.PHONY: all build test bench bench-paired bench-arc-paired bench-arc-paired-history https-test e2e helm format lint doc clean asan tsan ci install deb wheel wheel-test rust-seam rust-fountain rust-arc
+.PHONY: all build test bench bench-paired bench-arc-paired bench-arc-paired-history https-test e2e helm format lint doc clean asan tsan ci install deb rpm wheel wheel-test rust-seam rust-fountain rust-arc
 
 # Gates run serially (plan W0.5): a gate that races another gate is not
 # a gate.
@@ -61,8 +61,8 @@ tsan:
 # Local CI gate (plan W0.5, mirroring the wack_a_mole `make ci` shape):
 # format/tidy where installed (lint.sh skips cleanly), build + full
 # suite, then both sanitizer legs.
-ci: lint test asan tsan install deb wheel-test e2e helm rust-seam rust-fountain rust-arc https-test
-	@echo "ci gate green: lint(+skips) test asan tsan install deb wheel-test e2e helm rust-seam rust-fountain rust-arc(+skips) https-test"
+ci: lint test asan tsan install deb rpm wheel-test e2e helm rust-seam rust-fountain rust-arc https-test
+	@echo "ci gate green: lint(+skips) test asan tsan install deb rpm wheel-test e2e helm rust-seam rust-fountain rust-arc(+skips) https-test"
 
 # W6.15 — OpenSSL-backed HTTPS origin tests (skips when OpenSSL is absent).
 https-test:
@@ -87,6 +87,10 @@ install:
 # Plan W6.6 — the Debian package leg (build + dpkg-install + consumer).
 deb:
 	./scripts/test_deb.sh
+
+# Plan W6.17 — the RPM package leg (build + isolated-rootfs install + consumers).
+rpm:
+	./scripts/test_rpm.sh
 
 # Plan W6.16 — the installable Python/CFFI wheel and its isolated venv leg.
 wheel:

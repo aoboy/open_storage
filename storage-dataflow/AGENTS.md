@@ -12,7 +12,7 @@ map, reading budget, and traps.
 | Complete local gate | `make ci` |
 | Rust seam and Rust arms | `make rust-seam rust-fountain rust-arc` |
 | Paired ARC benchmark (recorded) | `make bench-arc-paired`, `make bench-arc-paired-history RUNNER=<name>` |
-| e2e / Helm / wheel / Debian | `make e2e`, `make helm`, `scripts/test_wheel.sh`, `make deb` |
+| e2e / Helm / wheel / Debian / RPM | `make e2e`, `make helm`, `scripts/test_wheel.sh`, `make deb`, `make rpm` |
 | C formatting | `scripts/format_c.sh --write`, then `--check` |
 
 - `make ci` is serial (`.NOTPARALLEL`) and includes e2e, sanitizers, install,
@@ -23,6 +23,10 @@ map, reading budget, and traps.
   on `PATH`. Local session paths used so far: `~/.cargo/bin`,
   `/tmp/helm/linux-amd64`, `/tmp/kubeconform` (ephemeral — check first).
   Missing tools make the affected legs report a clean skip, not a pass.
+- The RPM leg needs `rpm`, `rpmbuild`, `rpm2cpio`, and `cpio`; it skips cleanly
+  when absent. `make rpm` uses the host rpmbuild and validates an isolated
+  rootfs; target EL9 build/install evidence needs an EL9 environment and is not
+  claimed by the local host leg.
 - Python 3.10+ is required; the local interpreter is 3.14.4. `make test` skips
   Python when pytest is absent, and the CFFI build skips when cffi is absent.
 
