@@ -114,12 +114,13 @@ If a claim here conflicts with the tree, fix this file.
 
 - Public ABI stability: headers, `extern "C"` symbols, and fixed SHM layouts.
   ABI changes ride an ADR and a golden-vector bump.
-- C default: fountain LT and ARC. Rust LT is opt-in; Rust ARC is partial and
-  its public symbols remain C-owned. Do not change defaults without explicit
+- C default: fountain LT and ARC (ADR-0010/ADR-0011). Rust LT and both Rust
+  ARC options are opt-in; do not change defaults without explicit
   authorization.
-- HTTPS fail-closed; POSIX is the only HTTP arm; curl/TLS admission is not
-  approved. No hosted/TLS/performance/soak/cluster claims without executed
-  evidence.
+- HTTPS is fail-closed unless built with `SDF_HAVE_OPENSSL=ON` (OpenSSL
+  TLS 1.2+, peer/hostname verification, CA via `SSL_CERT_FILE`/`SSL_CERT_DIR`,
+  no verify-off switch). `SDF_HAVE_CURL` is not admitted. No hosted/TLS/
+  performance/soak/cluster claims without executed evidence.
 - Golden parity: 1,410 comparisons (WM, both fountain arms, ARC). Determinism,
   exact normalized stats, and goldens are gates, not suggestions.
 - ARC modes: BASE/Q/QG (default)/IMMEDIATE (killed oracle). Sidecar flips land

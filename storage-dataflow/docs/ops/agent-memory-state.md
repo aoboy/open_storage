@@ -1,6 +1,6 @@
 # Agent memory — current state
 
-As of 2026-12-18 · current code/evidence change: nightly bench regression gate
+As of 2026-12-18 · current code/evidence change: W6.15 HTTPS origin (OpenSSL)
 Last full local gate: 2026-12-18 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
@@ -18,6 +18,14 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- W6.15 HTTPS: POSIX HTTP driver supports `https://` when built with
+  `SDF_HAVE_OPENSSL=ON` (default OFF, fail-closed): OpenSSL TLS 1.2+, peer-chain
+  + hostname/IP verification, CA via `SSL_CERT_FILE`/`SSL_CERT_DIR`, no
+  verify-off switch; pkg-config/find_package/CFFI carry `-lssl -lcrypto`.
+  `origin_https` ctest (loopback TLS server + openssl CLI certs) passes valid
+  IP/localhost, keep-alive, stale reconnect, untrusted CA, hostname mismatch,
+  expired cert, and missing CA cases; OpenSSL build 29/29 CTest; install leg
+  passes with `SDF_HAVE_OPENSSL=ON`.
 - Nightly bench gate fix: the hosted failure (p99 5000 ns vs 3605 ns median,
   +38.7%) was runner noise, not a code change (`SoftSheddingController.step`
   is unchanged since v1.0.0). The microbench now warms up and records the

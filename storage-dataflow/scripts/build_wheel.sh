@@ -77,7 +77,8 @@ if [[ -z "$PREFIX" ]]; then
         -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DSDF_USE_RUST_FOUNTAIN="$VARIANT" \
         -DSDF_USE_RUST_ARC="${SDF_USE_RUST_ARC:-OFF}" \
-        -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" >&2
+        -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" \
+        -DSDF_HAVE_OPENSSL="${SDF_HAVE_OPENSSL:-OFF}" >&2
     cmake --build "$WORK/build" --parallel >&2
     cmake --install "$WORK/build" >&2
 fi

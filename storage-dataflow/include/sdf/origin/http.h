@@ -9,9 +9,12 @@
  * origin reuses one grow-on-demand response-body buffer, so the
  * steady-state fetch/completion path allocates nothing after warmup.
  * No harness knobs — degradation comes from the real network or the
- * in-process test server. TLS and SDF_HAVE_CURL remain the documented
- * future options (design 09 §9); this driver is the loopback-socket
- * smoke leg, not the hot-path gate (risk S8).
+ * in-process test server. HTTPS is available when the library is built
+ * with SDF_HAVE_OPENSSL=ON (TLS 1.2+, peer-chain and hostname
+ * verification; CA bundle from SSL_CERT_FILE/SSL_CERT_DIR); otherwise
+ * https:// stays fail-closed. SDF_HAVE_CURL remains a documented future
+ * option (design 09 §9). This driver is the loopback-socket smoke leg,
+ * not the hot-path gate (risk S8).
  */
 
 #include "sdf/origin.h"

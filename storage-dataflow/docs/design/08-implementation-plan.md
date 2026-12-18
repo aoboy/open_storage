@@ -1958,13 +1958,18 @@ connection reuse, post-warmup allocation, and saturation behavior against a
 deterministic in-process Range server, naming the driver, server, runner,
 build, flags, and sample counts. These are single-runner loopback
 measurements, not a production
-or hosted baseline, and no improvement is claimed. Still open: HTTPS with
-CA/hostname verification, TLS certificate-failure tests, repeated named-runner
-baselines before any nightly gate, and the optional `SDF_HAVE_CURL` A/B (the
-decision is recorded in design 09 §9; it stays out of the default build). No
-hosted TLS, production-network, or soak evidence has been produced, and the
-hosted CI pass does not exercise HTTPS. Does not
-include W6.7 S3/NVMe-peer drivers.
+or hosted baseline, and no improvement is claimed. HTTPS is implemented behind `SDF_HAVE_OPENSSL` (default OFF, fail-closed):
+TLS 1.2+ via OpenSSL with peer-chain and hostname/IP verification and CA
+configuration through OpenSSL's standard `SSL_CERT_FILE` / `SSL_CERT_DIR`
+(no verify-off switch or HTTP downgrade). pkg-config, `find_package`, and the
+CFFI build carry `-lssl -lcrypto` when the option is ON. The `origin_https`
+ctest covers loopback TLS success (IP and localhost), keep-alive reuse,
+stale-connection reconnect, untrusted CA, hostname mismatch, expired cert,
+and missing CA configuration; `make ci` runs `https-test`, which skips cleanly
+when OpenSSL development files are absent. Still open: repeated named-runner
+transport baselines before any nightly gate, hosted TLS/production-network
+evidence, and the optional `SDF_HAVE_CURL` A/B (design 09 §9; it stays out of
+the default build). Does not include W6.7 S3/NVMe-peer drivers.
 
 **Objective:** move WM and FLUID beyond forced-loopback harness origins and
 turn the reference HTTP driver into a measured, bounded production candidate

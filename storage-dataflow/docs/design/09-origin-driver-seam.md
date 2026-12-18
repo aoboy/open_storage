@@ -178,8 +178,14 @@ inherits live origin health.
   becomes worth the dependency only when a named-runner baseline exists and
   the TLS development surface is available. If admitted later, it must build
   OFF by default behind the same vtable and keep POSIX as the fallback.
-- **HTTPS/TLS: deferred, fail-closed.** `https://` destinations are rejected
-  at open rather than downgraded to HTTP. Certificate/hostname verification,
-  explicit CA configuration, and certificate-failure tests need a TLS
-  development dependency that was not present in the verification
-  environment; no TLS evidence is claimed until that leg runs.
+- **HTTPS/TLS: opt-in via `SDF_HAVE_OPENSSL` (default OFF), fail-closed.**
+  With the option ON the POSIX driver speaks TLS 1.2+ through OpenSSL with
+  peer-chain and hostname/IP verification. The CA bundle comes from OpenSSL's
+  standard `SSL_CERT_FILE` / `SSL_CERT_DIR` configuration; there is no
+  verify-off switch or HTTP downgrade. When OFF (the default) `https://`
+  destinations are rejected at open with `-EINVAL`. The `origin_https` ctest
+  (OpenSSL leg) uses a loopback TLS server and openssl-CLI certificates to
+  cover valid IP/localhost fetches, keep-alive reuse, stale-connection
+  reconnect, untrusted CA, hostname mismatch, expired cert, and missing CA
+  configuration. Still open: repeated named-runner transport baselines and
+  hosted TLS evidence; no production-network claim is made.

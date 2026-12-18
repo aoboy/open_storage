@@ -408,7 +408,16 @@ static void test_open_validation(void) {
     sdf_origin_t o = {.ops = sdf_http_ops(), .impl = NULL};
 
     url_cfg(&c, 0, "https://secure.example/obj", 0);
+#ifdef SDF_HAVE_OPENSSL
+    /* OpenSSL build: https parses and connects lazily on first fetch. */
+    CHECK(o.ops->open(&o, &c, 1) == 0);
+    o.ops->close(&o);
+    CHECK(o.impl == NULL);
+    url_cfg(&c, 0, "ftp://secure.example/obj", 0);
+    CHECK(o.ops->open(&o, &c, 1) == -EINVAL);
+#else
     CHECK(o.ops->open(&o, &c, 1) == -EINVAL); /* TLS not in this driver */
+#endif
     url_cfg(&c, 0, "notaurl", 0);
     CHECK(o.ops->open(&o, &c, 1) == -EINVAL);
     url_cfg(&c, 0, "http://", 0);

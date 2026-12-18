@@ -18,7 +18,8 @@ cmake -S . -B "$DEST/build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$DEST/usr" \
     -DSDF_USE_RUST_FOUNTAIN="${SDF_USE_RUST_FOUNTAIN:-OFF}" \
     -DSDF_USE_RUST_ARC="${SDF_USE_RUST_ARC:-OFF}" \
-    -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" >/dev/null
+    -DSDF_USE_RUST_ARC_PACER="${SDF_USE_RUST_ARC_PACER:-OFF}" \
+    -DSDF_HAVE_OPENSSL="${SDF_HAVE_OPENSSL:-OFF}" >/dev/null
 cmake --build "$DEST/build" --parallel >/dev/null
 cmake --install "$DEST/build" >/dev/null
 

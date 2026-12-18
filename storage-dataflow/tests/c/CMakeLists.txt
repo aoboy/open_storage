@@ -47,6 +47,20 @@ add_executable(test_origin_http unit/test_origin_http.c)
 target_link_libraries(test_origin_http PRIVATE sdf_origin_http sdf_common)
 add_test(NAME origin_http COMMAND test_origin_http)
 
+# Plan W6.15 — HTTPS origin tests (only when the driver links OpenSSL).
+if(SDF_HAVE_OPENSSL)
+    find_package(Python3 COMPONENTS Interpreter)
+    add_executable(origin_https_client integration/origin_https_client.c)
+    target_link_libraries(origin_https_client PRIVATE sdf_origin_http sdf_origin
+                                                      sdf_common Threads::Threads m)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME origin_https
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_origin_https.py
+                $<TARGET_FILE:origin_https_client>)
+    endif()
+endif()
+
 # Plan W6.15 — origin class selection + strict [[origin]] materialization.
 add_executable(test_origin_registry unit/test_origin_registry.c)
 target_link_libraries(test_origin_registry PRIVATE sdf_origin_registry sdf_common)

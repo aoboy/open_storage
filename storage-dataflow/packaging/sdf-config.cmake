@@ -31,8 +31,10 @@ endif()
 # dependency chain (flat; m where math is used)
 set_target_properties(sdf::sdf_origin_loopback PROPERTIES
     INTERFACE_LINK_LIBRARIES "sdf::sdf_origin;sdf::sdf_common")
+# OpenSSL is listed only when the installed driver was built with
+# SDF_HAVE_OPENSSL=ON; the default build stays dependency-free.
 set_target_properties(sdf::sdf_origin_http PROPERTIES
-    INTERFACE_LINK_LIBRARIES "sdf::sdf_origin;sdf::sdf_common")
+    INTERFACE_LINK_LIBRARIES "sdf::sdf_origin;sdf::sdf_common;@SDF_ORIGIN_HTTP_CMAKE_LIBS@")
 set_target_properties(sdf::sdf_origin_registry PROPERTIES
     INTERFACE_LINK_LIBRARIES "sdf::sdf_common;sdf::sdf_origin;sdf::sdf_origin_loopback;sdf::sdf_origin_http")
 set_target_properties(sdf::sdf_wm PROPERTIES

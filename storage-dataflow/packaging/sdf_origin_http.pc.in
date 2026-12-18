@@ -7,5 +7,5 @@ Name: sdf_origin_http
 Description: Storage Dataflow Stack — origin driver (sdf_origin_http)
 Version: @PROJECT_VERSION@
 Requires: sdf_common sdf_origin
-Libs: -L${libdir} -lsdf_origin_http
+Libs: -L${libdir} -lsdf_origin_http @SDF_ORIGIN_HTTP_PC_LIBS@
 Cflags: -I${includedir}

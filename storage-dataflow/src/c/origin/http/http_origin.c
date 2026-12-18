@@ -42,6 +42,12 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#ifdef SDF_HAVE_OPENSSL
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#endif
+
 #define HTTP_EWMA_GAIN 0.125
 #define HTTP_HDR_MAX 8192u
 #define HTTP_DEFAULT_TIMEOUT_MS 2000u
@@ -87,7 +93,12 @@ typedef struct {
     struct http_impl *owner; /* quit flag + open timestamp */
 
     /* worker-thread-only */
-    int sock;                 /* -1 = not connected */
+    int sock; /* -1 = not connected */
+    int tls;  /* https:// origin (only with SDF_HAVE_OPENSSL) */
+#ifdef SDF_HAVE_OPENSSL
+    SSL_CTX *ssl_ctx; /* lazy per-origin client context */
+    SSL *ssl;         /* active TLS session for sock */
+#endif
     uint8_t *rbuf;            /* reusable response-body storage */
     _Atomic uint32_t rcap;    /* rbuf bytes reserved */
     _Atomic uint32_t rallocs; /* buffer allocation events since open */
@@ -103,13 +114,26 @@ struct http_impl {
 
 /* ---- helpers ----------------------------------------------------------- */
 
-/* Parse "http://host[:port]/path" into host/port/path. */
+/* Parse "http://" or (OpenSSL builds) "https://" into host/port/path/tls. */
 static int url_parse(const char *url, char *host, size_t host_sz, char *path, size_t path_sz,
-                     int *port) {
-    if (url == NULL || strncmp(url, "http://", 7) != 0) {
+                     int *port, int *tls) {
+    if (url == NULL) {
         return -EINVAL;
     }
-    const char *p = url + 7;
+    const char *p;
+    int use_tls = 0;
+    if (strncmp(url, "http://", 7) == 0) {
+        p = url + 7;
+    }
+#ifdef SDF_HAVE_OPENSSL
+    else if (strncmp(url, "https://", 8) == 0) {
+        p = url + 8;
+        use_tls = 1;
+    }
+#endif
+    else {
+        return -EINVAL;
+    }
     const char *slash = strchr(p, '/');
     size_t hlen = slash ? (size_t)(slash - p) : strlen(p);
     if (hlen == 0 || hlen >= host_sz) {
@@ -117,7 +141,7 @@ static int url_parse(const char *url, char *host, size_t host_sz, char *path, si
     }
     memcpy(host, p, hlen);
     host[hlen] = '\0';
-    *port = 80;
+    *port = use_tls ? 443 : 80;
     char *colon = strchr(host, ':');
     if (colon != NULL) {
         *colon = '\0';
@@ -140,7 +164,108 @@ static int url_parse(const char *url, char *host, size_t host_sz, char *path, si
         }
         memcpy(path, slash, plen + 1);
     }
+    *tls = use_tls;
     return 0;
+}
+
+#ifdef SDF_HAVE_OPENSSL
+static int host_is_ip_literal(const char *host) {
+    struct in_addr v4;
+    struct in6_addr v6;
+    return inet_pton(AF_INET, host, &v4) == 1 || inet_pton(AF_INET6, host, &v6) == 1;
+}
+
+/* Create the verified client session for a freshly connected socket. 0 or
+ * -errno. The CA bundle comes from OpenSSL's standard SSL_CERT_FILE /
+ * SSL_CERT_DIR configuration (system store by default); there is no
+ * verification-off switch. */
+static int start_tls(http_origin_t *og, int fd) {
+    if (og->ssl_ctx == NULL) {
+        SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+        if (ctx == NULL) {
+            return -ECONNREFUSED;
+        }
+        if (SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 ||
+            SSL_CTX_set_default_verify_paths(ctx) != 1) {
+            SSL_CTX_free(ctx);
+            return -ECONNREFUSED;
+        }
+        SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+        SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
+#endif
+        og->ssl_ctx = ctx;
+    }
+    SSL *ssl = SSL_new(og->ssl_ctx);
+    if (ssl == NULL) {
+        return -ECONNREFUSED;
+    }
+    SSL_set_fd(ssl, fd);
+    int ok;
+    if (host_is_ip_literal(og->host)) {
+        X509_VERIFY_PARAM *param = SSL_get0_param(ssl);
+        X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+        ok = X509_VERIFY_PARAM_set1_ip_asc(param, og->host);
+    } else {
+        ok = SSL_set_tlsext_host_name(ssl, og->host) == 1 && SSL_set1_host(ssl, og->host) == 1;
+    }
+    if (ok != 1 || SSL_connect(ssl) != 1) {
+        SSL_free(ssl);
+        ERR_clear_error();
+        return -ECONNREFUSED;
+    }
+    og->ssl = ssl;
+    return 0;
+}
+
+static void free_tls_ctx(http_origin_t *og) {
+    if (og->ssl_ctx != NULL) {
+        SSL_CTX_free(og->ssl_ctx);
+        og->ssl_ctx = NULL;
+    }
+}
+#endif
+
+static int http_send_all(http_origin_t *og, const void *buf, size_t len) {
+    const uint8_t *p = buf;
+    size_t off = 0;
+    while (off < len) {
+#ifdef SDF_HAVE_OPENSSL
+        if (og->ssl != NULL) {
+            int n = SSL_write(og->ssl, p + off, (int)(len - off));
+            if (n <= 0) {
+                ERR_clear_error();
+                return -1;
+            }
+            off += (size_t)n;
+            continue;
+        }
+#endif
+        ssize_t n = send(og->sock, p + off, len - off, 0);
+        if (n <= 0) {
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static ssize_t http_recv(http_origin_t *og, void *buf, size_t len) {
+#ifdef SDF_HAVE_OPENSSL
+    if (og->ssl != NULL) {
+        int n = SSL_read(og->ssl, buf, (int)len);
+        if (n > 0) {
+            return (ssize_t)n;
+        }
+        int err = SSL_get_error(og->ssl, n);
+        if (err == SSL_ERROR_ZERO_RETURN || (err == SSL_ERROR_SYSCALL && n == 0)) {
+            return 0; /* peer closed the idle keep-alive connection */
+        }
+        ERR_clear_error();
+        return -1;
+    }
+#endif
+    return recv(og->sock, buf, len, 0);
 }
 
 static void complete(http_origin_t *og, const http_job_t *j, const uint8_t *out, uint32_t len,
@@ -205,6 +330,12 @@ static int ensure_sock(http_origin_t *og) {
         return -ECONNREFUSED;
     }
     freeaddrinfo(res);
+#ifdef SDF_HAVE_OPENSSL
+    if (og->tls && start_tls(og, fd) != 0) {
+        close(fd);
+        return -ECONNREFUSED;
+    }
+#endif
     og->sock = fd;
     atomic_fetch_add_explicit(&og->conns, 1, memory_order_relaxed);
     atomic_store_explicit(&og->hard_down, 0, memory_order_relaxed);
@@ -212,6 +343,12 @@ static int ensure_sock(http_origin_t *og) {
 }
 
 static void drop_sock(http_origin_t *og) {
+#ifdef SDF_HAVE_OPENSSL
+    if (og->ssl != NULL) {
+        SSL_free(og->ssl);
+        og->ssl = NULL;
+    }
+#endif
     if (og->sock >= 0) {
         close(og->sock);
         og->sock = -1;
@@ -295,7 +432,7 @@ static int do_fetch(http_origin_t *og, const http_job_t *j, uint8_t **out, uint3
             atomic_store_explicit(&og->hard_down, 1, memory_order_relaxed);
             return rc;
         }
-        if (send(og->sock, req, (size_t)rlen, 0) != (ssize_t)rlen) {
+        if (http_send_all(og, req, (size_t)rlen) != 0) {
             drop_sock(og);
             if (retried) {
                 return -EIO;
@@ -312,7 +449,7 @@ static int do_fetch(http_origin_t *og, const http_job_t *j, uint8_t **out, uint3
                 drop_sock(og);
                 return -EIO;
             }
-            ssize_t n = recv(og->sock, hdr + got, sizeof(hdr) - 1 - got, 0);
+            ssize_t n = http_recv(og, hdr + got, sizeof(hdr) - 1 - got);
             if (n < 0) {
                 drop_sock(og);
                 return -ETIMEDOUT;
@@ -372,7 +509,7 @@ static int do_fetch(http_origin_t *og, const http_job_t *j, uint8_t **out, uint3
                 size_t need = j->req.len - body_pre;
                 size_t off = body_pre;
                 while (need > 0) {
-                    ssize_t n2 = recv(og->sock, body + off, need, 0);
+                    ssize_t n2 = http_recv(og, body + off, need);
                     if (n2 < 0) {
                         drop_sock(og);
                         return -ETIMEDOUT;
@@ -445,11 +582,12 @@ static int http_open(sdf_origin_t *o, const sdf_origin_cfg_t *cfgs, uint32_t n) 
         og->cfg = cfgs[i];
         og->owner = d;
         og->sock = -1;
+        og->tls = 0;
         atomic_store(&og->enabled, 1);
         atomic_store(&og->hard_down, 0);
 
         if (url_parse(cfgs[i].dst, og->host, sizeof(og->host), og->path, sizeof(og->path),
-                      &og->port) != 0) {
+                      &og->port, &og->tls) != 0) {
             goto fail;
         }
 
@@ -494,6 +632,10 @@ fail_threads:
 fail:
     for (uint32_t i = 0; i < n; i++) {
         if (d->origins != NULL) {
+            drop_sock(&d->origins[i]);
+#ifdef SDF_HAVE_OPENSSL
+            free_tls_ctx(&d->origins[i]);
+#endif
             free(d->origins[i].rbuf);
             if (d->origins[i].qmem != NULL) {
                 free(d->origins[i].qmem);
@@ -612,6 +754,9 @@ static void http_close(sdf_origin_t *o) {
             pthread_join(d->origins[i].worker, NULL);
         }
         drop_sock(&d->origins[i]);
+#ifdef SDF_HAVE_OPENSSL
+        free_tls_ctx(&d->origins[i]);
+#endif
         free(d->origins[i].rbuf);
         free(d->origins[i].qmem);
     }

@@ -109,6 +109,20 @@ def _surface(
     return prefix / "include", lib_dirs, ROOT / "build" / "cffi-installed"
 
 
+def openssl_enabled(prefix: Path | None, build_dir: Path) -> bool:
+    """True when the target surface links the OpenSSL-backed HTTP driver."""
+    if prefix is not None:
+        for libdir in (prefix / "lib", prefix / "lib64"):
+            pc = libdir / "pkgconfig" / "sdf_origin_http.pc"
+            if pc.is_file() and "-lssl" in pc.read_text(encoding="utf-8"):
+                return True
+        return False
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file():
+        return "SDF_HAVE_OPENSSL:BOOL=ON" in cache.read_text(encoding="utf-8")
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -142,12 +156,15 @@ def main(argv: list[str] | None = None) -> int:
         ffi.cdef(cdef_from_header(include_dir / header))
 
     includes = "\n".join(f'#include "{h}"' for h in HEADERS)
+    libraries = list(LIBRARIES)
+    if openssl_enabled(args.prefix, args.build_dir):
+        libraries += ["ssl", "crypto"]
     ffi.set_source(
         "_sdf_cffi",
         includes,
         include_dirs=[str(include_dir)],
         library_dirs=[str(d) for d in library_dirs],
-        libraries=LIBRARIES,
+        libraries=libraries,
         extra_compile_args=["-std=c11"],
     )
     out_dir.mkdir(parents=True, exist_ok=True)

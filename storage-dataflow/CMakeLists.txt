@@ -49,8 +49,29 @@ add_library(sdf_origin_loopback STATIC src/c/origin/loopback/loopback_origin.c)
 target_link_libraries(sdf_origin_loopback PUBLIC sdf_common sdf_origin)
 target_include_directories(sdf_origin_loopback PUBLIC include)
 
+# W6.15: HTTPS is opt-in through OpenSSL (default OFF keeps the base build
+# dependency-free and leaves https:// fail-closed). When ON the POSIX driver
+# verifies the peer chain and hostname; the CA bundle comes from OpenSSL's
+# standard SSL_CERT_FILE/SSL_CERT_DIR configuration.
+option(SDF_HAVE_OPENSSL "Enable HTTPS origins through OpenSSL" OFF)
+set(SDF_ORIGIN_HTTP_LIBS "")
+set(SDF_ORIGIN_HTTP_PC_LIBS "")
+set(SDF_ORIGIN_HTTP_CMAKE_LIBS "")
+if(SDF_HAVE_OPENSSL)
+    find_package(OpenSSL REQUIRED)
+    list(APPEND SDF_ORIGIN_HTTP_LIBS OpenSSL::SSL OpenSSL::Crypto)
+    set(SDF_ORIGIN_HTTP_PC_LIBS "-lssl -lcrypto")
+    set(SDF_ORIGIN_HTTP_CMAKE_LIBS "ssl;crypto")
+    message(STATUS "HTTP origin driver: HTTP + HTTPS (OpenSSL, verified)")
+else()
+    message(STATUS "HTTP origin driver: HTTP only (HTTPS fail-closed)")
+endif()
 add_library(sdf_origin_http STATIC src/c/origin/http/http_origin.c)
-target_link_libraries(sdf_origin_http PUBLIC sdf_common sdf_origin)
+if(SDF_HAVE_OPENSSL)
+    target_compile_definitions(sdf_origin_http PUBLIC SDF_HAVE_OPENSSL=1)
+endif()
+target_link_libraries(sdf_origin_http PUBLIC sdf_common sdf_origin
+    ${SDF_ORIGIN_HTTP_LIBS})
 target_include_directories(sdf_origin_http PUBLIC include)
 
 # W6.15: explicit class selection and strict-TOML origin materialization.

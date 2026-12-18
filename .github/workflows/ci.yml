@@ -83,7 +83,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build ${{ matrix.compiler }}
+          sudo apt-get install -y cmake ninja-build libssl-dev openssl ${{ matrix.compiler }}
 
       - name: Install Python dependencies
         run: |
@@ -127,6 +127,9 @@ jobs:
         run: |
           SDF_METRICS_FIXTURE_DIR="$PWD/build/metrics-fixtures" \
             PYTHONPATH=python python3 -m pytest tests/python -q
+
+      - name: HTTPS origin tests (SDF_HAVE_OPENSSL=ON)
+        run: ./scripts/test_origin_https.sh
 
       - name: Python static checks
         run: |
