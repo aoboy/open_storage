@@ -22,4 +22,6 @@ python3 "$ROOT/scripts/check_arc_symbols.py" --header "$ROOT/include/sdf/arc.h" 
 
 ctest --test-dir "$BUILD" --output-on-failure
 
+"$ROOT/scripts/test_rust_arc_sidecar_diff.sh"
+
 echo "test_rust_arc_swap: OK (SDF_USE_RUST_ARC=ON; Rust sidecar + C pacer; C suite + archive symbols)"

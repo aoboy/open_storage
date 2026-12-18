@@ -83,6 +83,19 @@ typedef struct {
 
 static sidecar_t g_sidecar;
 
+/* Test-only clock override (W6.18 differential); NULL -> sdf_now_ns. */
+static uint64_t (*g_clock_fn)(void *);
+static void *g_clock_ctx;
+
+static uint64_t sidecar_now(void) {
+    return g_clock_fn != NULL ? g_clock_fn(g_clock_ctx) : (uint64_t)sdf_now_ns();
+}
+
+void arc_sidecar_set_clock(uint64_t (*fn)(void *), void *ctx) {
+    g_clock_fn = fn;
+    g_clock_ctx = ctx;
+}
+
 /* Test-only seam (arc_internal.h): no public caller sets this. */
 void arc_sidecar_set_apply_observer(arc_sidecar_apply_observer_fn fn, void *ctx) {
     g_sidecar.observer = fn;
@@ -203,7 +216,7 @@ static int apply_trampoline(void *ctx, const void *entry, size_t len, uint64_t r
 }
 
 static void sidecar_apply_immediate(const sidecar_slot_t *slot) {
-    uint64_t now = sdf_now_ns();
+    uint64_t now = sidecar_now();
     if (g_sidecar.observer != NULL) {
         g_sidecar.observer(g_sidecar.observer_ctx, slot->bytes, slot->len, now);
     }
@@ -220,7 +233,8 @@ static void sidecar_apply_immediate(const sidecar_slot_t *slot) {
 }
 
 static int sidecar_submit_one(const sidecar_slot_t *slot) {
-    int rc = arc_submit(g_sidecar.pacer, slot->bytes, slot->len, slot->producer_ts);
+    int rc =
+        arc_submit_at(g_sidecar.pacer, slot->bytes, slot->len, slot->producer_ts, sidecar_now());
     if (rc == -EAGAIN) {
         return -EAGAIN;
     }
@@ -274,7 +288,7 @@ static void note_release_batch(int released) {
 }
 
 static void sidecar_poll_all(void) {
-    uint64_t now = sdf_now_ns();
+    uint64_t now = sidecar_now();
     arc_flush_ready(&g_sidecar.pacer->st, now);
     for (int i = 0; i < 1000000; i++) {
         if (g_sidecar.pacer == NULL || g_sidecar.pacer->st.heap_n == 0) {
@@ -303,7 +317,7 @@ static void sidecar_apply_transition(int want) {
     } else if (have == 1 && want == 2) {
         /* The kill path drains the backlog itself, but re-key it first
          * so the kill preserves submit order instead of heap T_n order. */
-        arc_flush_ready(&g_sidecar.pacer->st, sdf_now_ns());
+        arc_flush_ready(&g_sidecar.pacer->st, sidecar_now());
     } else {
         /* Leaving live or killed: deliver the accepted backlog before
          * changing semantics. */
@@ -421,14 +435,14 @@ int arc_sidecar_pump_once(void) {
     sidecar_apply_transition(want);
 
     int submitted = sidecar_ingest();
-    int released = arc_poll(g_sidecar.pacer, sdf_now_ns());
+    int released = arc_poll(g_sidecar.pacer, sidecar_now());
     note_release_batch(released);
 
     /* Killed is the oracle: deliver the whole backlog now, not one
      * batch, and not only the entries whose QG T_n has passed. */
     if (g_sidecar.applied_mode == 2) {
         for (int i = 0; i < 1024 && g_sidecar.pacer->st.heap_n > 0; i++) {
-            int n = arc_poll(g_sidecar.pacer, sdf_now_ns());
+            int n = arc_poll(g_sidecar.pacer, sidecar_now());
             note_release_batch(n);
             released += n;
             if (n == 0) {

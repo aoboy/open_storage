@@ -165,6 +165,8 @@ If a claim here conflicts with the tree, fix this file.
   compares release counts, not checksums.
 - ADR-0011 retains C as the ARC default; the W6.18 comparison review records
   the evidence and gaps. Do not describe the Rust arm as production.
+- `arc_sidecar_set_clock` is a test-only seam (internal allowlist); C sidecar
+  ingest calls `arc_submit_at` with that clock so sidecar tests are deterministic.
 - The QG guard runs only in QG mode. Applying it in IMMEDIATE livelocks on a
   parked missing-predecessor entry (found by the randomized pacer
   differential); the Rust estimator must also be told `arc_set_mode`.

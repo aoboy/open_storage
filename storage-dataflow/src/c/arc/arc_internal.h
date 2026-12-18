@@ -132,6 +132,8 @@ int arc_submit_at(arc_pacer_t *p, const void *entry, size_t len, uint64_t produc
 typedef void (*arc_sidecar_apply_observer_fn)(void *ctx, const void *entry, size_t len,
                                               uint64_t release_ts);
 void arc_sidecar_set_apply_observer(arc_sidecar_apply_observer_fn fn, void *ctx);
+/* Test-only clock seam (W6.18 differential): NULL restores sdf_now_ns. */
+void arc_sidecar_set_clock(uint64_t (*fn)(void *), void *ctx);
 
 /* arc_heap.c: the release queue. */
 int arc_heap_push(arc_state_t *a, const arc_rel_t *rel);

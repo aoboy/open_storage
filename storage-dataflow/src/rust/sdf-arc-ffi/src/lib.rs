@@ -50,6 +50,17 @@ static INGRESS: Mutex<Option<Arc<Ingress>>> = Mutex::new(None);
 /// The C sidecar keeps `applied` and the requested mode inspectable after
 /// stop(); the Rust state is dropped, so the last values are mirrored here.
 static LAST_APPLIED: AtomicU64 = AtomicU64::new(0);
+/// Test-only clock override; `None` uses `sdf_now_ns`.
+type ClockFn = unsafe extern "C" fn(*mut c_void) -> u64;
+static CLOCK: Mutex<Option<(ClockFn, usize)>> = Mutex::new(None);
+
+fn now_ns() -> u64 {
+    let entry = *CLOCK.lock().unwrap_or_else(|p| p.into_inner());
+    match entry {
+        Some((clock, ctx)) => unsafe { clock(ctx as *mut c_void) },
+        None => unsafe { sdf_now_ns() },
+    }
+}
 static LAST_MODE: AtomicI32 = AtomicI32::new(0);
 
 extern "C" {
@@ -455,7 +466,7 @@ pub extern "C" fn arc_sidecar_pump_once() -> c_int {
         let Some(state) = state.as_mut() else {
             return -EINVAL;
         };
-        let now = unsafe { sdf_now_ns() };
+        let now = now_ns();
         let State {
             sidecar,
             observer,
@@ -515,7 +526,7 @@ pub extern "C" fn arc_sidecar_stop() {
                     }
                 }
             };
-            let now = unsafe { sdf_now_ns() };
+            let now = now_ns();
             let _ = sidecar.shutdown(now, &mut apply);
             LAST_APPLIED.store(sidecar.applied(), Ordering::Relaxed);
             LAST_MODE.store(sidecar_mode_int(sidecar.mode()), Ordering::Relaxed);
@@ -991,5 +1002,14 @@ pub extern "C" fn arc_test_panic() -> c_int {
     guard(-EINVAL, || -> c_int {
         let _guard = lock();
         panic!("arc_test_panic");
+    })
+}
+
+/// # Safety
+/// `clock` must be null or a function returning the simulated time.
+#[no_mangle]
+pub unsafe extern "C" fn arc_sidecar_set_clock(clock: Option<ClockFn>, ctx: *mut c_void) {
+    guard((), || {
+        *CLOCK.lock().unwrap_or_else(|p| p.into_inner()) = clock.map(|f| (f, ctx as usize));
     })
 }

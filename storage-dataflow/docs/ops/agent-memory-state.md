@@ -1,7 +1,7 @@
 # Agent memory — current state
 
-As of 2026-12-09 · current code/evidence change: ARC archive-symbol gate
-Last full local gate: 2026-12-09 on this change (verify before reuse).
+As of 2026-12-18 · current code/evidence change: randomized ARC sidecar differential
+Last full local gate: 2026-12-18 on this change (verify before reuse).
 Refresh after each verified landing; see `CONTRIBUTING.md` §9.
 
 ## Focus
@@ -18,6 +18,9 @@ both-variant consumer matrix and the comparison window.
 
 ## Recently landed
 
+- Sidecar differential: `arc_sidecar_set_clock` test seam + 6 seeded scenarios
+  (3,330 lines) compare ops, applies, shadow records, stats and renderer text
+  identically. C sidecar ingest uses the seam clock via `arc_submit_at`.
 - Pacer parity: J.5 delta clamp on `T_n` + `delta_clamps` ported; the QG guard
   runs only in QG mode (fixes a C IMMEDIATE livelock found by randomization);
   the Rust estimator now follows `arc_set_mode` and reads post-auto parameters.
@@ -115,10 +118,10 @@ both-variant consumer matrix and the comparison window.
 
 | Gate | Revision | Result |
 |---|---|---|
-| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-09 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 39/39 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
-| `SDF_USE_RUST_ARC=ON` | this change, 2026-12-09 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 11 internal symbols; C ABI probe |
-| `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-09 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 3 internal symbols |
-| Consumer matrix | this change, 2026-12-09 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
+| `make ci` with Helm/kubeconform/cargo | this change, 2026-12-18 | green; 28/28 CTest, 28/28 C/Rust, 127/127 Python, 41/41 Rust ARC, 1,410 parity; Helm 12/12; archive-symbol gate OK |
+| `SDF_USE_RUST_ARC=ON` | this change, 2026-12-18 | 28/28 CTest; Rust sidecar + C pacer; 20 public + 12 internal symbols; C ABI probe |
+| `SDF_USE_RUST_ARC_PACER=ON` | this change, 2026-12-18 | 27/27 CTest + cache_fill/repair/apply/shm_chain e2e (arc_core is C-white-box only); 20 public + 4 internal symbols |
+| Consumer matrix | this change, 2026-12-18 | install + wheel + Debian pass for `arc=ON pacer=OFF` and `arc=ON pacer=ON` |
 | Graphify code graph | `f2b83d5` code, 2026-11-22 | 1,794 nodes / 4,877 edges / 107 communities; all first-party code/scripts; `explain` ~0.2 s / 1.6 KB; no Python→C or Rust→C edges |
 | Helm render + kubeconform | `c206624` | 12/12 resources valid |
 | `test_wheel.sh` OFF | `1627d40` | 33 entries; 1,376 applicable goldens; HTTP probes |
